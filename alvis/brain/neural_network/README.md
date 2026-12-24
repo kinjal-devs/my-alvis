@@ -27,7 +27,15 @@ x = x + FeedForward(LayerNorm(x))
 
 The model uses a configurable initialization range. By default, attention and feed-forward residual output projections use standard deviation initializer_range / sqrt(2 * n_layers), helping control residual-branch scale as depth increases. Disable this with scale_residual_projections=False.
 
-Example:
+## Attention mechanism
+
+Each decoder block uses fused query/key/value projections and multi-head scaled dot-product attention. The implementation uses PyTorch's scaled_dot_product_attention when available, allowing PyTorch to select an optimized backend, and retains a numerically stable math fallback for older runtimes.
+
+Attention visibility is strictly causal: position t can only attend to positions at or before t. The optional boolean attention_mask has shape (batch, sequence); True means a real token and False means padding. Padding keys are excluded from every real query. Padding query outputs are explicitly zeroed. For left padding, a padded query receives a harmless self-only attention row before being zeroed, preventing fully masked softmax rows and NaNs. Every batch row must contain at least one real token.
+
+Attention dropout is active only during training; residual dropout follows the module's training/evaluation mode. The mask is combined explicitly rather than relying on backend-specific causal-plus-padding mask behavior.
+
+## Model usage
 
 ~~~python
 from alvis.brain.neural_network import ALVISTransformerLM, TransformerConfig
@@ -45,7 +53,7 @@ config = TransformerConfig(
 model = ALVISTransformerLM(config)
 ~~~
 
-d_model must be divisible by n_heads. The model validates token IDs, input and mask shapes, sequence length, and batch rows with no valid tokens. attention_mask is boolean: True means a real token and False means padding. If omitted, PAD positions are inferred from pad_token_id.
+d_model must be divisible by n_heads. The model validates token IDs, input and mask shapes, sequence length, and batch rows with no valid tokens. If the model's attention_mask is omitted, PAD positions are inferred from pad_token_id.
 
 The forward pass returns logits shaped (batch, sequence, vocab_size) and optional next-token loss. Loss is shifted internally so position t predicts token t+1. Padded target positions are excluded, and -100 labels can be used for additional ignored positions.
 
