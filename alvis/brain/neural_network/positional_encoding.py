@@ -22,6 +22,9 @@ class LearnedPositionalEncoding(nn.Module):
             position_ids = torch.arange(sequence_length, device=hidden_states.device).unsqueeze(0).expand(batch_size, -1)
         elif position_ids.shape != (batch_size, sequence_length):
             raise ValueError("position_ids must have shape (batch, sequence).")
+        elif position_ids.dtype not in (torch.int32, torch.int64):
+            raise TypeError("position_ids must contain integer positions.")
+        position_ids = position_ids.to(device=hidden_states.device, dtype=torch.long)
         if position_ids.numel() and (torch.any(position_ids < 0) or torch.any(position_ids >= self.max_seq_len)):
             raise ValueError("position_ids contains an out-of-range position.")
         return hidden_states + self.position_embeddings(position_ids)
