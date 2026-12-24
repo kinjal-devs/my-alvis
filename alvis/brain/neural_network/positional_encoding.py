@@ -1,30 +1,74 @@
-"""Learned absolute positional embeddings."""
+"""Absolute positional encoding strategies for ALVIS embeddings."""
 from __future__ import annotations
+import math
 import torch
 from torch import nn
 
+
 class LearnedPositionalEncoding(nn.Module):
+    """Trainable absolute position embeddings."""
     def __init__(self, max_seq_len: int, d_model: int) -> None:
         super().__init__()
         if max_seq_len <= 0 or d_model <= 0:
             raise ValueError("max_seq_len and d_model must be positive.")
-        self.max_seq_len = max_seq_len
+        self.max_seq_len, self.d_model = max_seq_len, d_model
         self.position_embeddings = nn.Embedding(max_seq_len, d_model)
         nn.init.normal_(self.position_embeddings.weight, mean=0.0, std=0.02)
 
     def forward(self, hidden_states: torch.Tensor, position_ids: torch.Tensor | None = None) -> torch.Tensor:
         if hidden_states.ndim != 3:
             raise ValueError("hidden_states must have shape (batch, sequence, features).")
-        batch_size, sequence_length, _ = hidden_states.shape
-        if sequence_length > self.max_seq_len:
-            raise ValueError(f"Sequence length {sequence_length} exceeds max_seq_len={self.max_seq_len}.")
+        batch, length, features = hidden_states.shape
+        if features != self.d_model:
+            raise ValueError(f"Expected hidden size {self.d_model}, got {features}.")
+        if length > self.max_seq_len:
+            raise ValueError(f"Sequence length {length} exceeds max_seq_len={self.max_seq_len}.")
         if position_ids is None:
-            position_ids = torch.arange(sequence_length, device=hidden_states.device).unsqueeze(0).expand(batch_size, -1)
-        elif position_ids.shape != (batch_size, sequence_length):
-            raise ValueError("position_ids must have shape (batch, sequence).")
-        elif position_ids.dtype not in (torch.int32, torch.int64):
-            raise TypeError("position_ids must contain integer positions.")
-        position_ids = position_ids.to(device=hidden_states.device, dtype=torch.long)
+            position_ids = torch.arange(length, device=hidden_states.device).unsqueeze(0).expand(batch, -1)
+        else:
+            if position_ids.shape != (batch, length):
+                raise ValueError("position_ids must have shape (batch, sequence).")
+            if position_ids.dtype not in (torch.int32, torch.int64):
+                raise TypeError("position_ids must contain integer positions.")
+            position_ids = position_ids.to(device=hidden_states.device, dtype=torch.long)
         if position_ids.numel() and (torch.any(position_ids < 0) or torch.any(position_ids >= self.max_seq_len)):
             raise ValueError("position_ids contains an out-of-range position.")
         return hidden_states + self.position_embeddings(position_ids)
+
+
+class SinusoidalPositionalEncoding(nn.Module):
+    """Fixed sinusoidal positions stored as a non-trainable buffer."""
+    def __init__(self, max_seq_len: int, d_model: int) -> None:
+        super().__init__()
+        if max_seq_len <= 0 or d_model <= 0:
+            raise ValueError("max_seq_len and d_model must be positive.")
+        self.max_seq_len, self.d_model = max_seq_len, d_model
+        positions = torch.arange(max_seq_len, dtype=torch.float32).unsqueeze(1)
+        dimensions = torch.arange(d_model, dtype=torch.float32).unsqueeze(0)
+        rates = torch.exp((2 * torch.floor(dimensions / 2) / d_model) * -math.log(10000.0))
+        angles = positions * rates
+        table = torch.empty(max_seq_len, d_model, dtype=torch.float32)
+        table[:, 0::2] = torch.sin(angles[:, 0::2])
+        table[:, 1::2] = torch.cos(angles[:, 1::2])
+        self.register_buffer("position_table", table.unsqueeze(0), persistent=True)
+
+    def forward(self, hidden_states: torch.Tensor, position_ids: torch.Tensor | None = None) -> torch.Tensor:
+        if hidden_states.ndim != 3:
+            raise ValueError("hidden_states must have shape (batch, sequence, features).")
+        batch, length, features = hidden_states.shape
+        if features != self.d_model:
+            raise ValueError(f"Expected hidden size {self.d_model}, got {features}.")
+        if length > self.max_seq_len:
+            raise ValueError(f"Sequence length {length} exceeds max_seq_len={self.max_seq_len}.")
+        if position_ids is None:
+            positions = self.position_table[:, :length, :]
+        else:
+            if position_ids.shape != (batch, length):
+                raise ValueError("position_ids must have shape (batch, sequence).")
+            if position_ids.dtype not in (torch.int32, torch.int64):
+                raise TypeError("position_ids must contain integer positions.")
+            position_ids = position_ids.to(device=hidden_states.device, dtype=torch.long)
+            if position_ids.numel() and (torch.any(position_ids < 0) or torch.any(position_ids >= self.max_seq_len)):
+                raise ValueError("position_ids contains an out-of-range position.")
+            positions = self.position_table[0].index_select(0, position_ids.reshape(-1)).view(batch, length, self.d_model)
+        return hidden_states + positions.to(device=hidden_states.device, dtype=hidden_states.dtype)
