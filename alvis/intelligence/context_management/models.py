@@ -11,6 +11,17 @@ VALID_ROLES = frozenset({"system", "developer", "user", "assistant", "tool"})
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
+def _validate_timestamp(value: str, field_name: str) -> None:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be an ISO-8601 string.")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{field_name} must be an ISO-8601 timestamp.") from exc
+    if parsed.tzinfo is None:
+        raise ValueError(f"{field_name} must include a timezone.")
+
+
 def _validate_json_value(value: Any, *, depth: int = 0) -> None:
     if depth > 12:
         raise ValueError("metadata nesting exceeds the supported depth.")
@@ -51,12 +62,7 @@ class ContextMessage:
             raise TypeError("content must be a string.")
         if not self.id or not isinstance(self.id, str):
             raise ValueError("id must be a non-empty string.")
-        try:
-            parsed = datetime.fromisoformat(self.created_at.replace("Z", "+00:00"))
-        except (TypeError, ValueError) as exc:
-            raise ValueError("created_at must be an ISO-8601 timestamp.") from exc
-        if parsed.tzinfo is None:
-            raise ValueError("created_at must include a timezone.")
+        _validate_timestamp(self.created_at, "created_at")
         if not isinstance(self.priority, int) or isinstance(self.priority, bool) or not 0 <= self.priority <= 100:
             raise ValueError("priority must be an integer from 0 to 100.")
         if not isinstance(self.pinned, bool):
@@ -84,8 +90,10 @@ class ConversationContext:
     def __post_init__(self) -> None:
         if not self.conversation_id:
             raise ValueError("conversation_id must be non-empty.")
-        if self.schema_version != SCHEMA_VERSION:
+        if isinstance(self.schema_version, bool) or not isinstance(self.schema_version, int) or self.schema_version != SCHEMA_VERSION:
             raise ValueError(f"Unsupported context schema version: {self.schema_version}.")
+        _validate_timestamp(self.created_at, "created_at")
+        _validate_timestamp(self.updated_at, "updated_at")
         if not all(isinstance(message, ContextMessage) for message in self.messages):
             raise TypeError("messages must contain ContextMessage objects.")
         ids = [message.id for message in self.messages]
