@@ -1,7 +1,7 @@
 """Validated models for transparent, bounded decision-making."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from math import isfinite
 from uuid import uuid4
@@ -92,7 +92,7 @@ class DecisionProblem:
     objective: str
     criteria: tuple[Criterion, ...]
     alternatives: tuple[Alternative, ...]
-    id: str = "decision"
+    id: str = field(default_factory=lambda: str(uuid4()))
 
     def __post_init__(self) -> None:
         _nonempty(self.objective, "decision objective")
@@ -111,6 +111,8 @@ class DecisionProblem:
         alternative_ids = [item.id for item in self.alternatives]
         if len(alternative_ids) != len(set(alternative_ids)):
             raise ValueError("alternative IDs must be unique.")
+        if not isfinite(sum(item.weight for item in self.criteria)):
+            raise ValueError("sum of criterion weights must be finite.")
         known = set(criterion_names)
         for alternative in self.alternatives:
             unknown = {item.criterion for item in alternative.assessments} - known
