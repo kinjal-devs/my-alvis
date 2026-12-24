@@ -1,0 +1,33 @@
+name: Intelligence systems tests
+
+on:
+  push:
+    branches: [main, "layer2/language-understanding"]
+    paths:
+      - "alvis/intelligence/**"
+      - ".github/workflows/intelligence-tests.yml"
+  pull_request:
+    paths:
+      - "alvis/intelligence/**"
+      - ".github/workflows/intelligence-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  language-understanding:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run language-understanding tests
+        run: python -m unittest discover -s alvis/intelligence/language_understanding/tests -v
