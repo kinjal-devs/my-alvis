@@ -3,10 +3,10 @@ from __future__ import annotations
 import re
 from .models import Intent
 
-_QUESTION = re.compile(r"^(who|what|when|where|why|how|which|whose|whom|can|could|would|will|is|are|am|do|does|did|have|has)\\b", re.I)
-_COMMAND = re.compile(r"^(open|close|create|make|build|write|read|show|find|search|explain|summarize|translate|calculate|compare| list|run|start|stop|delete|update|change|set|help)\\b", re.I)
-_REQUEST = re.compile(r"\\b(please|could you|can you|would you|i need you to|i want you to)\\b", re.I)
-_GREETING = re.compile(r"^(hi|hello|hey|good morning|good afternoon|good evening)\\b", re.I)
+_QUESTION = re.compile(r"^(who|what|when|where|why|how|which|whose|whom|can|could|would|will|is|are|am|do|does|did|have|has)\b", re.I)
+_COMMAND = re.compile(r"^(open|close|create|make|build|write|read|show|find|search|explain|summarize|translate|calculate|compare|list|run|start|stop|delete|update|change|set|help)\b", re.I)
+_REQUEST = re.compile(r"\b(please|could you|can you|would you|i need you to|i want you to)\b", re.I)
+_GREETING = re.compile(r"^(hi|hello|hey|good morning|good afternoon|good evening)\b", re.I)
 
 
 def classify_intent(text: str) -> Intent:
