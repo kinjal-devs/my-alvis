@@ -11,7 +11,7 @@ from alvis.intelligence.language_understanding.relationships import extract_rela
 
 class NormalizationTests(unittest.TestCase):
     def test_newlines_and_unicode_are_normalized(self):
-        self.assertEqual(normalize_input("  cafe\\u0301\\r\\nhello  "), "café\\nhello")
+        self.assertEqual(normalize_input("  cafe\u0301\r\nhello  "), "café\nhello")
     def test_invalid_input_and_mode(self):
         with self.assertRaises(TypeError): normalize_input(4)
         with self.assertRaises(ValueError): normalize_input("x", unicode_form="bad")
