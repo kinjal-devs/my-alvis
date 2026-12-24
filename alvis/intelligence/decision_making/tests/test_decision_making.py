@@ -54,7 +54,7 @@ class DecisionTests(unittest.TestCase):
             (Criterion("quality", weight=2), Criterion("cost", weight=1)),
             (
                 Alternative("Option A", (assessment("quality", .9), assessment("cost", .5)), "a"),
-                Alternative("Option B", (assessment("quality", .7), assessment("cost", .9)), "b"),
+                Alternative("Option B", (assessment("quality", .7), assessment("cost", .7)), "b"),
             ),
         )
         result = DecisionEngine().evaluate(problem)
