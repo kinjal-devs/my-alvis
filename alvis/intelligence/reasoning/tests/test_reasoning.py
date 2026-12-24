@@ -129,11 +129,24 @@ class EngineTests(unittest.TestCase):
         facts = facts_from_analysis(analysis)
         self.assertTrue(all(fact.source == "language_understanding" for fact in facts))
 
+    def test_rule_match_work_is_bounded(self):
+        engine = ReasoningEngine(max_rule_matches=1)
+        engine.add_fact(subject="A", predicate="likes", object="tea")
+        engine.add_fact(subject="B", predicate="likes", object="tea")
+        engine.add_rule(Rule("likes_teas", (Pattern("?x", "likes", "tea"),),
+                             Pattern("?x", "enjoys", "tea")))
+        result = engine.run()
+        self.assertFalse(result.complete)
+        self.assertEqual(result.stop_reason, "max_rule_matches")
+        self.assertEqual(len(engine.facts), 2)
+
     def test_invalid_limits_rejected(self):
         with self.assertRaises(ValueError):
             ReasoningEngine(max_facts=0)
         with self.assertRaises(ValueError):
             ReasoningEngine(max_rounds=True)
+        with self.assertRaises(ValueError):
+            ReasoningEngine(max_rule_matches=0)
 
 if __name__ == "__main__":
     unittest.main()
