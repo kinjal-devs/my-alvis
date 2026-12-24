@@ -17,6 +17,12 @@ class TokenEmbedding(nn.Module):
         nn.init.normal_(self.embedding.weight, mean=0.0, std=0.02)
         with torch.no_grad():
             self.embedding.weight[pad_token_id].zero_()
+        self.embedding.weight.register_hook(self._mask_padding_gradient)
+
+    def _mask_padding_gradient(self, gradient: torch.Tensor) -> torch.Tensor:
+        gradient = gradient.clone()
+        gradient[self.pad_token_id].zero_()
+        return gradient
 
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
         if input_ids.dtype not in (torch.int32, torch.int64):
