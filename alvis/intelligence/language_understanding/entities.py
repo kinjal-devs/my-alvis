@@ -4,11 +4,11 @@ import re
 from .models import Entity
 
 _PATTERNS = (
-    ("EMAIL", re.compile(r"(?<![\\w.+-])[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+(?![\\w.-])")),
-    ("URL", re.compile(r"\\bhttps?://[^\\s<>]+", re.I)),
-    ("DATE", re.compile(r"\\b(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4})\\b")),
-    ("TIME", re.compile(r"\\b(?:[01]?\\d|2[0-3]):[0-5]\\d(?:\\s?[ap]m)?\\b", re.I)),
-    ("NUMBER", re.compile(r"(?<![\\w])[-+]?\\d+(?:[.,]\\d+)?%?(?![\\w])")),
+    ("EMAIL", re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?![\w.-])")),
+    ("URL", re.compile(r"\bhttps?://[^\s<>]+", re.I)),
+    ("DATE", re.compile(r"\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b")),
+    ("TIME", re.compile(r"\b(?:[01]?\d|2[0-3]):[0-5]\d(?:\s?[ap]m)?\b", re.I)),
+    ("NUMBER", re.compile(r"(?<![\w])[-+]?\d+(?:[.,]\d+)?%?(?![\w])")),
     ("QUOTED_TEXT", re.compile(r'(["“])(.+?)["”]|\u0027(.+?)\u0027')),
 )
 
