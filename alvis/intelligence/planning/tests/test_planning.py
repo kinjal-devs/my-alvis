@@ -105,7 +105,8 @@ class PlanningTests(unittest.TestCase):
     def test_plan_completes_when_all_steps_completed_or_skipped(self):
         self.engine.start("collect")
         self.engine.complete("collect")
-        self.engine.skip("draft")
+        self.engine.start("draft")
+        self.engine.complete("draft")
         self.engine.skip("review")
         self.engine.start("slides")
         self.engine.complete("slides")
