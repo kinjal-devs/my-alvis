@@ -30,9 +30,11 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             PlanStep("Do work", payload={"bad": object()})
 
-    def test_cost_must_be_nonnegative(self):
-        with self.assertRaises(ValueError):
-            PlanStep("Do work", estimated_cost=-1)
+    def test_cost_must_be_finite_and_nonnegative(self):
+        for value in (-1, float("inf"), float("nan")):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    PlanStep("Do work", estimated_cost=value)
 
 class PlanningTests(unittest.TestCase):
     def setUp(self):
