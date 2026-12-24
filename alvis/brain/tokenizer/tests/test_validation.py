@@ -39,7 +39,7 @@ class ValidationTests(unittest.TestCase):
 
     def test_invalid_vocabulary_duplicate(self):
         data = Vocabulary().to_dict()
-        data["tokens_hex"][260] = data["tokens_hex"][4]
+        data["tokens_hex"].append(data["tokens_hex"][4])
         with self.assertRaises(ValueError):
             Vocabulary.from_dict(data)
 
@@ -60,7 +60,7 @@ class ValidationTests(unittest.TestCase):
             path = Path(directory) / "model.json"
             tokenizer.save(path)
             payload = json.loads(path.read_text(encoding="utf-8"))
-            payload["merges"][0]["token_id"] = 260
+            payload["merges"][0]["pair"] = [4, 4]
             path.write_text(json.dumps(payload), encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_model(path)
