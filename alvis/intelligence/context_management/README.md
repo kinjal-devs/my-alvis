@@ -18,7 +18,7 @@ This component manages **short-lived working context**: messages in the current 
 
 ## Quick start
 
-    from alvis.intelligence.context_management import ContextManager, tokenizer_counter
+    from alvis.intelligence.context_management import ContextManager, tokenizer_counter, save_context
 
     # Use the exact tokenizer belonging to the model whenever available.
     counter = tokenizer_counter(model_tokenizer)
