@@ -20,7 +20,18 @@ DEFAULT_OVERLAP = 150
 
 def tokenize(text: str) -> tuple[str, ...]:
     """Unicode-aware, dependency-free lexical tokenization."""
-    return tuple(token.casefold() for token in re.findall(r"[^\W_]+", text, flags=re.UNICODE))
+    tokens: list[str] = []
+    current: list[str] = []
+    for character in text:
+        category = unicodedata.category(character)
+        if category[0] in {"L", "N"} or (category[0] == "M" and current):
+            current.append(character)
+        elif current:
+            tokens.append("".join(current).casefold())
+            current = []
+    if current:
+        tokens.append("".join(current).casefold())
+    return tuple(tokens)
 
 
 def _content_hash(content: str) -> str:
