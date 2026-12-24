@@ -66,10 +66,9 @@ class Tokenizer:
         return decode_ids(token_ids, self.vocabulary, skip_special_tokens)
 
     def save(self, path: str | Path) -> None:
-        save_model(self.vocabulary, self.merges, path)
+        save_model(self.vocabulary, self.merges, path, self.normalization)
 
     @classmethod
-    def load(cls, path: str | Path, normalization: str | None = None) -> "Tokenizer":
-        vocabulary, merges = load_model(path)
-        # The normalization setting is stored by the caller/config, not inferred from token data.
-        return cls(vocabulary, merges, normalization or "none")
+    def load(cls, path: str | Path) -> "Tokenizer":
+        vocabulary, merges, normalization = load_model(path)
+        return cls(vocabulary, merges, normalization)
