@@ -4,26 +4,27 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from .config import TransformerConfig
-from .embeddings import TokenEmbedding
-from .positional_encoding import LearnedPositionalEncoding
+from .embedding_layer import EmbeddingLayer
 from .transformer_block import TransformerBlock
 from .normalization import make_layer_norm
 from .output_head import LanguageModelHead
 
-class ALVISTransformerLM(nn.Module):
-    """GPT-style decoder-only model; training and inference share this forward pass.
 
-    Pass the exact vocabulary size from the trained ALVIS Tokenizer. Token IDs
-    are never remapped inside this model.
-    """
+class ALVISTransformerLM(nn.Module):
+    """GPT-style decoder-only model using the exact ALVIS tokenizer IDs."""
     def __init__(self, config: TransformerConfig) -> None:
         super().__init__()
         self.config = config
-        self.token_embeddings = TokenEmbedding(config.vocab_size, config.d_model, config.pad_token_id)
-        self.position_embeddings = LearnedPositionalEncoding(config.max_seq_len, config.d_model)
-        self.embedding_dropout = nn.Dropout(config.dropout)
+        self.embedding = EmbeddingLayer(
+            vocab_size=config.vocab_size, d_model=config.d_model,
+            max_seq_len=config.max_seq_len, pad_token_id=config.pad_token_id,
+            dropout=config.dropout,
+            position_embedding_type=config.position_embedding_type,
+            scale_token_embeddings=config.scale_token_embeddings,
+        )
         self.blocks = nn.ModuleList([
-            TransformerBlock(config.d_model, config.n_heads, config.d_ff, config.dropout, config.layer_norm_eps)
+            TransformerBlock(config.d_model, config.n_heads, config.d_ff,
+                             config.dropout, config.layer_norm_eps)
             for _ in range(config.n_layers)
         ])
         self.final_norm = make_layer_norm(config.d_model, config.layer_norm_eps)
@@ -33,6 +34,16 @@ class ALVISTransformerLM(nn.Module):
             self.token_embeddings.embedding.weight[config.pad_token_id].zero_()
         if config.tie_word_embeddings:
             self.output_head.projection.weight = self.token_embeddings.embedding.weight
+
+    @property
+    def token_embeddings(self) -> nn.Module:
+        """Compatibility access to the token lookup table."""
+        return self.embedding.token_embeddings
+
+    @property
+    def position_embeddings(self) -> nn.Module:
+        """Compatibility access to the configured positional encoder."""
+        return self.embedding.position_embeddings
 
     @staticmethod
     def _initialize_weights(module: nn.Module) -> None:
@@ -44,8 +55,7 @@ class ALVISTransformerLM(nn.Module):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
     def forward(
-        self,
-        input_ids: torch.Tensor,
+        self, input_ids: torch.Tensor,
         attention_mask: torch.Tensor | None = None,
         labels: torch.Tensor | None = None,
         position_ids: torch.Tensor | None = None,
@@ -67,31 +77,28 @@ class ALVISTransformerLM(nn.Module):
                 raise TypeError("attention_mask must be boolean (True means a real token).")
             if torch.any(~attention_mask.any(dim=1)):
                 raise ValueError("Each batch row must contain at least one unmasked token.")
-        if labels is not None and labels.shape != input_ids.shape:
-            raise ValueError("labels must have the same shape as input_ids.")
-
-        hidden_states = self.token_embeddings(input_ids)
-        hidden_states = self.position_embeddings(hidden_states, position_ids)
-        hidden_states = self.embedding_dropout(hidden_states)
-        for block in self.blocks:
-            hidden_states = block(hidden_states, attention_mask)
-        logits = self.output_head(self.final_norm(hidden_states))
-
-        loss = None
         if labels is not None:
+            if labels.shape != input_ids.shape:
+                raise ValueError("labels must have the same shape as input_ids.")
             if labels.dtype not in (torch.int32, torch.int64):
                 raise TypeError("labels must contain integer token IDs.")
             if labels.shape[1] < 2:
                 raise ValueError("At least two positions are required to compute next-token loss.")
+        hidden = self.embedding(input_ids, attention_mask, position_ids)
+        for block in self.blocks:
+            hidden = block(hidden, attention_mask)
+        logits = self.output_head(self.final_norm(hidden))
+        loss = None
+        if labels is not None:
             loss = F.cross_entropy(
                 logits[:, :-1, :].contiguous().view(-1, self.config.vocab_size),
-                labels[:, 1:].long().contiguous().view(-1),
-                ignore_index=-100,
+                labels[:, 1:].long().contiguous().view(-1), ignore_index=-100,
             )
         return {"logits": logits, "loss": loss}
 
     @torch.no_grad()
-    def generate(self, input_ids: torch.Tensor, max_new_tokens: int = 32, eos_token_id: int | None = None) -> torch.Tensor:
+    def generate(self, input_ids: torch.Tensor, max_new_tokens: int = 32,
+                 eos_token_id: int | None = None) -> torch.Tensor:
         """Greedy autoregressive generation; intentionally simple, without KV caching."""
         if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or max_new_tokens < 0:
             raise ValueError("max_new_tokens must be a non-negative integer.")
