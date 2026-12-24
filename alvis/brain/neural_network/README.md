@@ -21,8 +21,8 @@ ALVIS uses a GPT-style **decoder-only Transformer**:
 The pre-norm block is:
 
 ~~~text
-x = x + CausalSelfAttention(LayerNorm(x))
-x = x + FeedForward(LayerNorm(x))
+x = ResidualAdd(x, CausalSelfAttention(LayerNorm(x)))
+x = ResidualAdd(x, FeedForward(LayerNorm(x)))
 ~~~
 
 The model uses a configurable initialization range. By default, attention and feed-forward residual output projections use standard deviation initializer_range / sqrt(2 * n_layers), helping control residual-branch scale as depth increases. Disable this with scale_residual_projections=False.
@@ -34,6 +34,31 @@ Each decoder block uses fused query/key/value projections and multi-head scaled 
 Attention visibility is strictly causal: position t can only attend to positions at or before t. The optional boolean attention_mask has shape (batch, sequence); True means a real token and False means padding. Padding keys are excluded from every real query. Padding query outputs are explicitly zeroed. For left padding, a padded query receives a harmless self-only attention row before being zeroed, preventing fully masked softmax rows and NaNs. Every batch row must contain at least one real token.
 
 Attention dropout is active only during training; residual dropout follows the module's training/evaluation mode. The mask is combined explicitly rather than relying on backend-specific causal-plus-padding mask behavior.
+
+## Neural network layers
+
+The reusable layer primitives are independently importable from `alvis.brain.neural_network`:
+
+- **FeedForward** — a two-projection position-wise MLP with GELU, dropout after activation, and dropout after the output projection. It preserves all leading dimensions and maps the final dimension from `d_model` back to `d_model`.
+- **make_layer_norm** — creates LayerNorm over the final hidden dimension, with validated epsilon and an option to disable affine parameters.
+- **ResidualAdd** — adds a sublayer result to its residual stream after checking shape, device, dtype, and floating-point compatibility.
+- **LanguageModelHead** — projects the final hidden dimension to the tokenizer vocabulary size to produce logits.
+- **TransformerBlock** — composes pre-normalization, causal attention, feed-forward processing, and explicit residual additions.
+
+The feed-forward and vocabulary-head modules require floating-point inputs with the configured final dimension. Residual addition requires both tensors to have identical shape, device, and dtype. These checks fail early with clear errors instead of allowing opaque matrix or broadcasting failures.
+
+Example:
+
+~~~python
+from alvis.brain.neural_network import (
+    FeedForward, LanguageModelHead, ResidualAdd, make_layer_norm,
+)
+
+mlp = FeedForward(d_model=256, d_ff=1024, dropout=0.1)
+norm = make_layer_norm(d_model=256)
+head = LanguageModelHead(d_model=256, vocab_size=32000)
+residual = ResidualAdd()
+~~~
 
 ## Model usage
 
