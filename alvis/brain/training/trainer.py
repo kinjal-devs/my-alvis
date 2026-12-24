@@ -70,7 +70,7 @@ class Trainer:
 
     def train_epoch(self, dataloader):
         self.model.train()
-        total_loss, total_tokens, pending = 0.0, 0, 0
+        total_loss, total_tokens, pending, batches = 0.0, 0, 0, 0
         self.optimizer.zero_grad(set_to_none=True)
         for batch in dataloader:
             batch = self._batch(batch)
@@ -80,6 +80,7 @@ class Trainer:
                 raise FloatingPointError("Training produced a missing or non-finite loss.")
             (loss / self.config.gradient_accumulation_steps).backward()
             pending += 1
+            batches += 1
             mask = batch.get("attention_mask")
             total_tokens += int(mask.sum().item()) if mask is not None else int(batch["input_ids"].numel())
             total_loss += float(loss.detach().item())
@@ -88,16 +89,16 @@ class Trainer:
                 pending = 0
             self.state.examples_seen += batch["input_ids"].shape[0]
         if pending:
-            # Correct the final partial accumulation group.
             correction = self.config.gradient_accumulation_steps / pending
             for parameter in self.model.parameters():
                 if parameter.grad is not None:
                     parameter.grad.mul_(correction)
             self._optimizer_step()
-        if total_tokens == 0:
+        if total_tokens == 0 or batches == 0:
             raise ValueError("Training dataloader yielded no tokens.")
-        return {"loss": total_loss / max(1, len(dataloader)), "tokens": total_tokens,
-                "perplexity": math.exp(min(20.0, total_loss / max(1, len(dataloader))))}
+        mean_loss = total_loss / batches
+        return {"loss": mean_loss, "tokens": total_tokens,
+                "perplexity": math.exp(min(20.0, mean_loss))}
 
     def _optimizer_step(self):
         torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.max_grad_norm)
