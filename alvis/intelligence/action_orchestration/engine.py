@@ -109,9 +109,11 @@ class ActionOrchestrator:
     def execute(self, execution_id: str) -> ExecutionRecord:
         with self._lock:
             record = self._get(execution_id)
+            definition = self._registry[record.action_name]
+            if definition.requires_approval and record.status == ExecutionStatus.WAITING_APPROVAL:
+                raise PermissionError("explicit approval is required before execution.")
             if record.status not in (ExecutionStatus.PENDING, ExecutionStatus.APPROVED):
                 raise ValueError("execution is not approved or ready to run.")
-            definition = self._registry[record.action_name]
             if definition.requires_approval and record.status != ExecutionStatus.APPROVED:
                 raise PermissionError("explicit approval is required before execution.")
             running = self._replace(record, status=ExecutionStatus.RUNNING)
