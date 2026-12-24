@@ -29,6 +29,14 @@ class ContextModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ConversationContext("conversation", (message, message))
 
+    def test_snapshot_timestamps_must_be_timezone_aware(self):
+        with self.assertRaises(ValueError):
+            ConversationContext("conversation", created_at="2026-01-01T10:00:00")
+
+    def test_empty_conversation_id_is_rejected(self):
+        with self.assertRaises(ValueError):
+            ContextManager("")
+
 class ContextManagerTests(unittest.TestCase):
     def test_add_turn_preserves_order_and_turn_index(self):
         manager = ContextManager("chat")
