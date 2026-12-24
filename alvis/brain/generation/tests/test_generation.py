@@ -59,7 +59,8 @@ class GenerationTests(unittest.TestCase):
                 logits[1, :, 3] = 20.0
                 return {"logits": logits}
         result = generate(RowModel(), torch.tensor([[1], [1]]), GenerationConfig(max_new_tokens=3, eos_token_id=2))
-        self.assertEqual(result[0, -1].item(), 2)
+        self.assertEqual(result[0, 1].item(), 2)
+        self.assertEqual(result[0, -1].item(), 0)  # finished rows are PAD-filled
         self.assertEqual(result[1, -1].item(), 3)
         self.assertEqual(result[1, -2].item(), 3)
     def test_zero_tokens_and_training_mode_restoration(self):
