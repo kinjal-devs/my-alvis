@@ -79,10 +79,10 @@ The tests cover tensor shapes, vocabulary boundaries, padding, causal behavior, 
 
 ## Acceptance checklist
 
-- [ ] Tests pass on supported Python/PyTorch versions.
-- [ ] Causal attention cannot use future-token information.
-- [ ] Forward output is (batch, sequence, vocab_size).
-- [ ] Next-token loss backpropagates through the complete model.
-- [ ] Tokenizer vocabulary size and IDs integrate without remapping.
-- [ ] Model initialization preserves the padding row and optional tied weights.
-- [ ] CPU forward and generation smoke tests pass.
+- [x] Unit tests pass on Python 3.11, 3.12, and 3.13 with CPU PyTorch in GitHub Actions.
+- [x] Causal attention cannot use future-token information (verified by a future-token perturbation test).
+- [x] Forward output is (batch, sequence, vocab_size).
+- [x] Next-token loss backpropagates through the complete model.
+- [x] Tokenizer vocabulary size and IDs integrate without remapping.
+- [x] Model initialization and optimizer updates preserve the padding row; tied weights are tested.
+- [x] CPU forward and greedy-generation smoke tests pass.
