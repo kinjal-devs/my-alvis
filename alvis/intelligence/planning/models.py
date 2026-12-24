@@ -2,6 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
+from math import isfinite
 from typing import Any
 from uuid import uuid4
 
@@ -74,7 +75,7 @@ class PlanStep:
         if self.estimated_cost is not None:
             if isinstance(self.estimated_cost, bool) or not isinstance(self.estimated_cost, (int, float)):
                 raise TypeError("estimated_cost must be a number or None.")
-            if self.estimated_cost < 0 or self.estimated_cost != self.estimated_cost:
+            if not isfinite(self.estimated_cost) or self.estimated_cost < 0:
                 raise ValueError("estimated_cost must be finite and non-negative.")
         if not isinstance(self.payload, dict):
             raise TypeError("payload must be a dictionary.")
