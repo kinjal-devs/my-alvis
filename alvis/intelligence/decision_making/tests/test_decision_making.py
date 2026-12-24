@@ -29,6 +29,14 @@ class ModelTests(unittest.TestCase):
             DecisionProblem("choose", (Criterion("cost"), Criterion("cost")),
                             (Alternative("A", (), "a"),))
 
+    def test_problem_rejects_overflowing_total_weight(self):
+        with self.assertRaises(ValueError):
+            DecisionProblem(
+                "choose",
+                (Criterion("a", weight=1e308), Criterion("b", weight=1e308)),
+                (Alternative("A", (), "a"),),
+            )
+
     def test_problem_rejects_unknown_assessment(self):
         with self.assertRaises(ValueError):
             DecisionProblem("choose", (Criterion("quality"),),
