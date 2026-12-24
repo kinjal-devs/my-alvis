@@ -1,0 +1,16 @@
+"""Stable IDs and spellings for ALVIS special tokens."""
+
+PAD_TOKEN = "<|pad|>"
+BOS_TOKEN = "<|bos|>"
+EOS_TOKEN = "<|eos|>"
+UNK_TOKEN = "<|unk|>"
+
+SPECIAL_TOKENS = (PAD_TOKEN, BOS_TOKEN, EOS_TOKEN, UNK_TOKEN)
+SPECIAL_TOKEN_IDS = {token: index for index, token in enumerate(SPECIAL_TOKENS)}
+ID_TO_SPECIAL_TOKEN = {index: token for token, index in SPECIAL_TOKEN_IDS.items()}
+
+PAD_ID = SPECIAL_TOKEN_IDS[PAD_TOKEN]
+BOS_ID = SPECIAL_TOKEN_IDS[BOS_TOKEN]
+EOS_ID = SPECIAL_TOKEN_IDS[EOS_TOKEN]
+UNK_ID = SPECIAL_TOKEN_IDS[UNK_TOKEN]
+NUM_SPECIAL_TOKENS = len(SPECIAL_TOKENS)
