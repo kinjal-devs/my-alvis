@@ -4,76 +4,65 @@ This package contains the decoder-only Transformer and its reusable neural-netwo
 
 ## Embedding subsystem
 
-The embedding subsystem composes:
+The embedding subsystem composes token lookup, learned or fixed sinusoidal absolute positions, optional token scaling, padding-aware zeroing, and dropout. PAD defaults to ID 0. RoPE is not an additive embedding mode; it rotates query/key vectors inside attention.
 
-1. **Token embeddings:** learned vectors for the exact tokenizer vocabulary IDs.
-2. **Absolute positional encoding:** either trainable learned positions (default) or fixed sinusoidal positions.
-3. **Padding handling:** PAD ID defaults to 0; its token vector is protected from gradients and padded embedding outputs are zeroed.
-4. **Optional token scaling:** multiply token vectors by sqrt(model width) when explicitly enabled.
-5. **Embedding dropout:** regularization applied after token and position vectors are combined.
-6. **Custom position IDs:** support non-default position layouts within the configured context window.
+## Transformer architecture
+
+ALVIS uses a GPT-style **decoder-only Transformer**:
+
+1. Token and positional embeddings.
+2. A configurable stack of pre-normalized decoder blocks.
+3. Causal multi-head self-attention in each block.
+4. A position-wise GELU feed-forward network in each block.
+5. Residual connections around attention and feed-forward sublayers.
+6. Final LayerNorm.
+7. Vocabulary projection, optionally tied to the token embedding matrix.
+
+The pre-norm block is:
+
+~~~text
+x = x + CausalSelfAttention(LayerNorm(x))
+x = x + FeedForward(LayerNorm(x))
+~~~
+
+The model uses a configurable initialization range. By default, attention and feed-forward residual output projections use standard deviation initializer_range / sqrt(2 * n_layers), helping control residual-branch scale as depth increases. Disable this with scale_residual_projections=False.
 
 Example:
 
 ~~~python
-import torch
-from alvis.brain.neural_network import EmbeddingLayer
+from alvis.brain.neural_network import ALVISTransformerLM, TransformerConfig
 
-embedding = EmbeddingLayer(
-    vocab_size=32000, d_model=256, max_seq_len=512,
-    pad_token_id=0, dropout=0.1, position_embedding_type="learned",
+config = TransformerConfig(
+    vocab_size=32000,
+    d_model=256,
+    n_heads=8,
+    n_layers=6,
+    d_ff=1024,
+    max_seq_len=512,
+    dropout=0.1,
+    tie_word_embeddings=True,
 )
-token_ids = torch.tensor([[1, 25, 81, 2]])
-hidden_states = embedding(token_ids)
-assert hidden_states.shape == (1, 4, 256)
+model = ALVISTransformerLM(config)
 ~~~
 
-Choose the position strategy in TransformerConfig using position_embedding_type="learned" or "sinusoidal". Learned positions remain the default to preserve existing ALVIS behavior.
+d_model must be divisible by n_heads. The model validates token IDs, input and mask shapes, sequence length, and batch rows with no valid tokens. attention_mask is boolean: True means a real token and False means padding. If omitted, PAD positions are inferred from pad_token_id.
 
-RoPE is deliberately not implemented as an additive embedding mode: it rotates query/key vectors inside attention and belongs to the attention subsystem.
-
-## Transformer architecture
-
-The decoder-only model combines embeddings, causal multi-head self-attention, GELU feed-forward networks, pre-normalization, residual connections, a configurable block stack, final normalization, and a vocabulary projection head. The output projection may share weights with token embeddings.
-
-## Tokenizer compatibility
-
-Set TransformerConfig.vocab_size from the exact tokenizer used for the data and weights. Token IDs are never remapped. PAD remains ID 0, BOS ID 1, EOS ID 2, and UNK ID 3. Changing the tokenizer vocabulary or ID assignment after training starts makes existing weights incompatible.
-
-## Forward pass and training loss
-
-~~~python
-token_ids = torch.tensor([[1, 20, 21, 22, 2]], dtype=torch.long)
-result = model(token_ids, labels=token_ids)
-logits = result["logits"]
-loss = result["loss"]
-~~~
-
-Loss is shifted internally: position t predicts token t+1. Use -100 in labels to ignore target positions. Dataset loading, optimizers, gradient clipping, checkpointing, and training schedules belong to the Learning component.
+The forward pass returns logits shaped (batch, sequence, vocab_size) and optional next-token loss. Loss is shifted internally so position t predicts token t+1. Padded target positions are excluded, and -100 labels can be used for additional ignored positions.
 
 ## Generation
 
-~~~python
-prompt = torch.tensor([[1, 20, 21]], dtype=torch.long)
-generated_ids = model.generate(prompt, max_new_tokens=40, eos_token_id=2)
-~~~
+model.generate(prompt_ids, max_new_tokens=..., eos_token_id=...) provides a basic greedy autoregressive baseline. Sampling, KV caching, streaming, and advanced stopping policies belong to the Text Generation component.
 
-Generation is currently greedy and intentionally basic; sampling, KV caching, streaming, and stop-sequence policies remain future generation work.
+## Learning boundary
+
+This component defines the model architecture and differentiable forward/loss path. Dataset pipelines, optimizers, gradient accumulation, clipping, schedulers, checkpoint lifecycle, and fine-tuning orchestration belong to Training and Fine-tuning.
 
 ## Tests
 
-Run from the repository root after installing PyTorch:
+From the repository root:
 
 ~~~bash
 python -m unittest discover -s alvis/brain/neural_network/tests -v
 ~~~
 
-The suite covers embeddings, padding behavior, gradients, position modes, validation, model integration, causal attention, loss, and generation.
-
-## Deliberate boundaries
-
-- Optimizers, training loops, dataset pipelines, checkpoint lifecycle, and fine-tuning belong to the Learning component.
-- RoPE belongs inside attention, not the additive embedding stack.
-- KV cache, flash attention, grouped-query attention, quantization, and distributed execution are separate architecture/inference enhancements.
-- The model runs on CPU; accelerators are optional.
-~~~
+The neural-network workflow runs tokenizer and model tests on supported Python versions with CPU PyTorch.
