@@ -81,9 +81,9 @@ The suite covers BPE learning and determinism, all-byte coverage, Unicode round 
 
 ## Acceptance checklist
 
-- [ ] Unit and property tests pass locally and in CI.
-- [ ] Training is deterministic for a fixed corpus and configuration.
-- [ ] Encode/decode round trips preserve text under the selected normalization policy.
-- [ ] Save/load preserves vocabulary, merges, and normalization exactly.
-- [ ] Corrupt model files fail with clear validation errors.
-- [ ] The Brain embedding layer consumes the same tokenizer IDs and vocabulary size.
+- [x] The complete test suite passes in GitHub Actions on Python 3.11, 3.12, and 3.13. A local workstation run remains an additional check.
+- [x] Training is deterministic for a fixed corpus and configuration.
+- [x] Encode/decode round trips preserve text under the selected normalization policy.
+- [x] Save/load preserves vocabulary, merges, and normalization exactly.
+- [x] Corrupt model files fail with clear validation errors.
+- [ ] The future Brain embedding layer consumes the same tokenizer IDs and vocabulary size (integration gate for the Embeddings subsystem).
