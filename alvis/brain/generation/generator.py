@@ -47,7 +47,19 @@ def generate(model: nn.Module, input_ids: torch.Tensor, config: GenerationConfig
         for _ in range(config.max_new_tokens):
             context_ids = generated[:, -max_seq_len:]
             context_mask = generated_mask[:, -max_seq_len:]
-            logits = model(context_ids, attention_mask=context_mask)["logits"][:, -1, :]
+            position_ids = context_mask.long().cumsum(dim=-1).sub(1).clamp_min(0)
+            logits_all = model(
+                context_ids,
+                attention_mask=context_mask,
+                position_ids=position_ids,
+            )["logits"]
+            last_positions = torch.arange(
+                context_mask.shape[1], device=context_mask.device
+            ).expand_as(context_mask).masked_fill(~context_mask, -1).max(dim=1).values
+            logits = logits_all[
+                torch.arange(context_ids.shape[0], device=context_ids.device),
+                last_positions,
+            ]
             logits = apply_repetition_penalty(logits, context_ids, config.repetition_penalty)
             next_token = select_next_token(logits, temperature=config.temperature, top_k=config.top_k, top_p=config.top_p, generator=generator)
             next_token = torch.where(finished[:, None], torch.full_like(next_token, pad_token_id), next_token)
