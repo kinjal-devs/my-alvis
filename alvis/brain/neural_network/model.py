@@ -70,13 +70,15 @@ class ALVISTransformerLM(nn.Module):
             raise ValueError("Input sequence exceeds configured max_seq_len.")
         if input_ids.numel() and (torch.any(input_ids < 0) or torch.any(input_ids >= self.config.vocab_size)):
             raise ValueError("input_ids contains an ID outside the configured vocabulary.")
-        if attention_mask is not None:
+        if attention_mask is None:
+            attention_mask = input_ids.ne(self.config.pad_token_id)
+        else:
             if attention_mask.shape != input_ids.shape:
                 raise ValueError("attention_mask must have the same shape as input_ids.")
             if attention_mask.dtype != torch.bool:
                 raise TypeError("attention_mask must be boolean (True means a real token).")
-            if torch.any(~attention_mask.any(dim=1)):
-                raise ValueError("Each batch row must contain at least one unmasked token.")
+        if torch.any(~attention_mask.any(dim=1)):
+            raise ValueError("Each batch row must contain at least one unmasked token.")
         if labels is not None:
             if labels.shape != input_ids.shape:
                 raise ValueError("labels must have the same shape as input_ids.")
