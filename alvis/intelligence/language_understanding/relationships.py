@@ -4,8 +4,8 @@ import re
 from .models import Relationship
 
 _PATTERNS = (
-    re.compile(r"\\b([A-Z][\\w'-]*)\\s+(likes|loves|owns|uses|built|created|wrote|designed|works at|lives in)\\s+([A-Z][\\w'-]*(?:\\s+[A-Z][\\w'-]*)?)", re.I),
-    re.compile(r"\\b([A-Z][\\w'-]*)\\s+(is|was|are|were)\\s+(?:a|an|the)?\\s*([\\w-]+)", re.I),
+    re.compile(r"\b([A-Z][\w'-]*)\s+(likes|loves|owns|uses|built|created|wrote|designed|works at|lives in)\s+([A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)?)", re.I),
+    re.compile(r"\b([A-Z][\w'-]*)\s+(is|was|are|were)\s+(?:a|an|the)?\s*([\w-]+)", re.I),
 )
 
 
