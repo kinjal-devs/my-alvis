@@ -17,7 +17,7 @@ class ContextManager:
                  messages: Iterable[ContextMessage] = ()) -> None:
         if not callable(token_counter):
             raise TypeError("token_counter must be callable.")
-        self.conversation_id = conversation_id or str(uuid4())
+        self.conversation_id = str(uuid4()) if conversation_id is None else conversation_id
         if not isinstance(self.conversation_id, str) or not self.conversation_id:
             raise ValueError("conversation_id must be a non-empty string.")
         self._token_counter = token_counter
@@ -42,7 +42,7 @@ class ContextManager:
         if message is None:
             if role is None or content is None:
                 raise ValueError("provide a ContextMessage or both role and content.")
-            message = ContextMessage(role=role, content=content, metadata=metadata or {},
+            message = ContextMessage(role=role, content=content, metadata=metadata if metadata is not None else {},
                                      priority=priority, pinned=pinned, turn_index=turn_index)
         elif any(value is not None for value in (role, content, metadata, turn_index)) or priority != 50 or pinned:
             raise ValueError("do not combine a ContextMessage with message fields.")
