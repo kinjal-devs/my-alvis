@@ -2,7 +2,7 @@ name: Intelligence systems tests
 
 on:
   push:
-    branches: [main, "layer2/language-understanding", "layer2/context-management", "layer2/reasoning"]
+    branches: [main, "layer2/language-understanding", "layer2/context-management", "layer2/reasoning", "layer2/planning"]
     paths:
       - "alvis/intelligence/**"
       - ".github/workflows/intelligence-tests.yml"
@@ -35,3 +35,5 @@ jobs:
         run: python -m unittest discover -s alvis/intelligence/context_management/tests -v
       - name: Run reasoning tests
         run: python -m unittest discover -s alvis/intelligence/reasoning/tests -v
+      - name: Run planning tests
+        run: python -m unittest discover -s alvis/intelligence/planning/tests -v
