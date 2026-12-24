@@ -111,7 +111,7 @@ class MemoryStoreTests(unittest.TestCase):
 
     def test_relevance_uses_terms_and_importance(self):
         low = record("Python project uses tests", importance=10)
-        high = record("Python project uses tests", importance=95)
+        high = record("Python project uses tests daily", importance=95)
         self.store.add(low, user_approved=True)
         self.store.add(high, user_approved=True)
         self.store.activate(low.id)
