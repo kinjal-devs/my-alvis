@@ -11,7 +11,7 @@ class FixedLogitModel(nn.Module):
         self.config = SimpleNamespace(vocab_size=vocab_size, max_seq_len=4, pad_token_id=0)
         self.anchor = nn.Parameter(torch.zeros(()))
         self.next_token, self.eos_token_id, self.calls = next_token, eos_token_id, 0
-    def forward(self, input_ids, attention_mask=None):
+    def forward(self, input_ids, attention_mask=None, position_ids=None):
         self.calls += 1
         logits = torch.zeros(input_ids.shape[0], input_ids.shape[1], self.config.vocab_size, device=input_ids.device)
         logits[..., self.next_token] = 10.0
@@ -53,8 +53,8 @@ class GenerationTests(unittest.TestCase):
         self.assertTrue(torch.equal(result, torch.tensor([[1, 2]])))
     def test_batch_rows_stop_independently(self):
         class RowModel(FixedLogitModel):
-            def forward(self, input_ids, attention_mask=None):
-                logits = super().forward(input_ids, attention_mask)["logits"]
+            def forward(self, input_ids, attention_mask=None, position_ids=None):
+                logits = super().forward(input_ids, attention_mask, position_ids)["logits"]
                 logits[0, :, 2] = 20.0
                 logits[1, :, 3] = 20.0
                 return {"logits": logits}
@@ -72,6 +72,24 @@ class GenerationTests(unittest.TestCase):
         model = FixedLogitModel()
         generate(model, torch.tensor([[1, 2, 3, 4, 5]]), GenerationConfig(max_new_tokens=1))
         self.assertEqual(model.calls, 1)
+
+    def test_right_padded_prompts_use_last_real_token(self):
+        model = FixedLogitModel(next_token=5)
+        prompt = torch.tensor([[1, 2, 0], [1, 0, 0]])
+        mask = torch.tensor([[True, True, False], [True, False, False]])
+        result = generate(model, prompt, GenerationConfig(max_new_tokens=1), attention_mask=mask)
+        self.assertTrue(torch.equal(result[:, -1], torch.tensor([5, 5])))
+
+    def test_real_transformer_generate_entry_point(self):
+        from alvis.brain.neural_network import ALVISTransformerLM, TransformerConfig
+        model = ALVISTransformerLM(TransformerConfig(
+            vocab_size=16, d_model=8, n_heads=2, n_layers=1,
+            d_ff=16, max_seq_len=8, dropout=0.0, pad_token_id=0,
+        ))
+        result = model.generate(torch.tensor([[1, 4]]), max_new_tokens=2, seed=11)
+        self.assertEqual(tuple(result.shape), (1, 4))
+        self.assertTrue(torch.all((result >= 0) & (result < 16)))
+
     def test_rejects_empty_prompt_row(self):
         with self.assertRaises(ValueError):
             generate(FixedLogitModel(), torch.tensor([[0, 0]]), GenerationConfig(max_new_tokens=1))
