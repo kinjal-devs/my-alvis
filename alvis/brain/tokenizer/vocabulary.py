@@ -1,15 +1,10 @@
 """Byte vocabulary used by the ALVIS byte-level BPE tokenizer."""
-
 from __future__ import annotations
-
-from typing import Iterable
-
-from .special_tokens import NUM_SPECIAL_TOKENS, SPECIAL_TOKEN_IDS
-
+from collections.abc import Iterable
+from .special_tokens import NUM_SPECIAL_TOKENS
 
 class Vocabulary:
-    """Maps token IDs to bytes; special-token IDs are reserved at the front."""
-
+    """Maps stable integer IDs to bytes; IDs 4-259 represent bytes 0-255."""
     def __init__(self) -> None:
         self._id_to_bytes: list[bytes | None] = [None] * NUM_SPECIAL_TOKENS
         self._token_to_id: dict[bytes, int] = {}
@@ -24,8 +19,10 @@ class Vocabulary:
         return vocab
 
     def add_token(self, token: bytes) -> int:
-        if not isinstance(token, bytes) or not token:
-            raise ValueError("Vocabulary tokens must be non-empty bytes.")
+        if not isinstance(token, bytes):
+            raise TypeError("Vocabulary tokens must be bytes.")
+        if not token:
+            raise ValueError("Vocabulary tokens must not be empty.")
         existing = self._token_to_id.get(token)
         if existing is not None:
             return existing
@@ -35,13 +32,20 @@ class Vocabulary:
         return token_id
 
     def token_id(self, token: bytes) -> int:
-        return self._token_to_id[token]
+        """Return the ID for an existing byte token."""
+        try:
+            return self._token_to_id[token]
+        except KeyError as exc:
+            raise KeyError("Token is not present in the vocabulary.") from exc
 
     def token_bytes(self, token_id: int) -> bytes:
+        if isinstance(token_id, bool) or not isinstance(token_id, int):
+            raise TypeError("Token ID must be an integer.")
         if token_id < NUM_SPECIAL_TOKENS or token_id >= len(self._id_to_bytes):
             raise ValueError(f"Token ID {token_id} does not represent byte data.")
         value = self._id_to_bytes[token_id]
-        assert value is not None
+        if value is None:
+            raise ValueError(f"Token ID {token_id} has no byte representation.")
         return value
 
     def __len__(self) -> int:
@@ -51,12 +55,13 @@ class Vocabulary:
     def size(self) -> int:
         return len(self)
 
-    def to_dict(self) -> dict:
-        return {"tokens_hex": [item.hex() if item is not None else None
-                               for item in self._id_to_bytes]}
+    def to_dict(self) -> dict[str, list[str | None]]:
+        return {"tokens_hex": [item.hex() if item is not None else None for item in self._id_to_bytes]}
 
     @classmethod
     def from_dict(cls, data: dict) -> "Vocabulary":
+        if not isinstance(data, dict):
+            raise ValueError("Vocabulary data must be a JSON object.")
         encoded = data.get("tokens_hex")
         if not isinstance(encoded, list) or len(encoded) < NUM_SPECIAL_TOKENS + 256:
             raise ValueError("Invalid or incomplete vocabulary data.")
@@ -71,11 +76,18 @@ class Vocabulary:
                 continue
             if not isinstance(item, str):
                 raise ValueError("Byte-token entries must be hexadecimal strings.")
-            token = bytes.fromhex(item)
-            if not token or token in vocab._token_to_id:
-                raise ValueError("Vocabulary contains an empty or duplicate token.")
+            try:
+                token = bytes.fromhex(item)
+            except ValueError as exc:
+                raise ValueError(f"Vocabulary entry {token_id} is not valid hexadecimal.") from exc
+            if not token or token.hex() != item.lower():
+                raise ValueError(f"Vocabulary entry {token_id} must be canonical non-empty hex.")
+            if token in vocab._token_to_id:
+                raise ValueError("Vocabulary contains duplicate byte tokens.")
             vocab._id_to_bytes.append(token)
             vocab._token_to_id[token] = token_id
-        if [vocab.token_bytes(i) for i in range(4, 260)] != [bytes((i,)) for i in range(256)]:
+        expected = [bytes((value,)) for value in range(256)]
+        actual = vocab._id_to_bytes[NUM_SPECIAL_TOKENS:NUM_SPECIAL_TOKENS + 256]
+        if actual != expected:
             raise ValueError("The first 256 byte tokens must preserve byte IDs.")
         return vocab
