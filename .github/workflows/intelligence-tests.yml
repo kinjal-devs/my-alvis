@@ -2,7 +2,7 @@ name: Intelligence systems tests
 
 on:
   push:
-    branches: [main, "layer2/language-understanding"]
+    branches: [main, "layer2/language-understanding", "layer2/context-management"]
     paths:
       - "alvis/intelligence/**"
       - ".github/workflows/intelligence-tests.yml"
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  language-understanding:
+  intelligence:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -28,6 +28,8 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: \${{ matrix.python-version }}
       - name: Run language-understanding tests
         run: python -m unittest discover -s alvis/intelligence/language_understanding/tests -v
+      - name: Run context-management tests
+        run: python -m unittest discover -s alvis/intelligence/context_management/tests -v
