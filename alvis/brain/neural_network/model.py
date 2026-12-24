@@ -127,28 +127,33 @@ class ALVISTransformerLM(nn.Module):
         return {"logits": logits, "loss": loss}
 
     @torch.no_grad()
-    def generate(self, input_ids: torch.Tensor, max_new_tokens: int = 32,
-                 eos_token_id: int | None = None) -> torch.Tensor:
-        """Greedy autoregressive generation; intentionally simple, without KV caching."""
-        if (isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int)
-                or max_new_tokens < 0):
-            raise ValueError("max_new_tokens must be a non-negative integer.")
-        if eos_token_id is not None and (
-            isinstance(eos_token_id, bool) or not isinstance(eos_token_id, int)
-            or not 0 <= eos_token_id < self.config.vocab_size
-        ):
-            raise ValueError("eos_token_id must be a valid vocabulary ID.")
-        was_training = self.training
-        self.eval()
-        try:
-            generated = input_ids
-            for _ in range(max_new_tokens):
-                context = generated[:, -self.config.max_seq_len:]
-                logits = self(context)["logits"]
-                next_token = logits[:, -1, :].argmax(dim=-1, keepdim=True)
-                generated = torch.cat((generated, next_token), dim=1)
-                if eos_token_id is not None and torch.all(next_token == eos_token_id):
-                    break
-            return generated
-        finally:
-            self.train(was_training)
+    def generate(
+        self,
+        input_ids: torch.Tensor,
+        max_new_tokens: int = 32,
+        eos_token_id: int | None = None,
+        *,
+        attention_mask: torch.Tensor | None = None,
+        temperature: float = 0.0,
+        top_k: int | None = None,
+        top_p: float = 1.0,
+        repetition_penalty: float = 1.0,
+        seed: int | None = None,
+    ) -> torch.Tensor:
+        """Generate token IDs with greedy or configurable sampling decoding.
+
+        For the full configuration-object API, use
+        :func:`alvis.brain.generation.generate`.
+        """
+        from ..generation import GenerationConfig, generate
+
+        settings = GenerationConfig(
+            max_new_tokens=max_new_tokens,
+            eos_token_id=eos_token_id,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+            repetition_penalty=repetition_penalty,
+            seed=seed,
+        )
+        return generate(self, input_ids, settings, attention_mask=attention_mask)

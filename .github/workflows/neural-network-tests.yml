@@ -6,6 +6,7 @@ on:
     paths:
       - "alvis/brain/neural_network/**"
       - "alvis/brain/training/**"
+      - "alvis/brain/generation/**"
       - "alvis/brain/tokenizer/**"
       - ".github/workflows/neural-network-tests.yml"
   pull_request:
@@ -41,3 +42,5 @@ jobs:
         run: python -m unittest discover -s alvis/brain/neural_network/tests -v
       - name: Test training and fine-tuning
         run: python -m unittest discover -s alvis/brain/training/tests -v
+      - name: Test text generation
+        run: python -m unittest discover -s alvis/brain/generation/tests -v
