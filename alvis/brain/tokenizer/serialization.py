@@ -11,6 +11,8 @@ FORMAT_VERSION = 1
 FORMAT_NAME = "alvis-byte-bpe"
 
 def _validate_merges(vocabulary: Vocabulary, merges: list[tuple[tuple[int, int], int]]) -> None:
+    available_ids = set(range(NUM_SPECIAL_TOKENS + 256))
+    next_new_id = NUM_SPECIAL_TOKENS + 256
     for index, item in enumerate(merges):
         if not isinstance(item, (tuple, list)) or len(item) != 2:
             raise ValueError(f"Invalid BPE merge at position {index}.")
@@ -21,6 +23,8 @@ def _validate_merges(vocabulary: Vocabulary, merges: list[tuple[tuple[int, int],
         values = (left, right, token_id)
         if any(isinstance(value, bool) or not isinstance(value, int) for value in values):
             raise ValueError(f"BPE merge {index} must contain integer IDs.")
+        if left not in available_ids or right not in available_ids:
+            raise ValueError(f"BPE merge {index} references a token not created earlier.")
         if token_id < NUM_SPECIAL_TOKENS + 256 or token_id >= vocabulary.size:
             raise ValueError(f"BPE merge {index} has an invalid output token ID.")
         try:
@@ -30,6 +34,11 @@ def _validate_merges(vocabulary: Vocabulary, merges: list[tuple[tuple[int, int],
             raise ValueError(f"BPE merge {index} references an invalid token ID.") from exc
         if actual != expected:
             raise ValueError(f"BPE merge {index} does not match its vocabulary token.")
+        if token_id not in available_ids:
+            if token_id != next_new_id:
+                raise ValueError(f"BPE merge {index} introduces tokens out of vocabulary order.")
+            available_ids.add(token_id)
+            next_new_id += 1
 
 def save_model(vocabulary: Vocabulary, merges: list[tuple[tuple[int, int], int]], path: str | Path, normalization: str = "none") -> None:
     if not isinstance(vocabulary, Vocabulary):
