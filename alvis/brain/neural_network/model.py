@@ -29,6 +29,8 @@ class ALVISTransformerLM(nn.Module):
         self.final_norm = make_layer_norm(config.d_model, config.layer_norm_eps)
         self.output_head = LanguageModelHead(config.d_model, config.vocab_size)
         self.apply(self._initialize_weights)
+        with torch.no_grad():
+            self.token_embeddings.embedding.weight[config.pad_token_id].zero_()
         if config.tie_word_embeddings:
             self.output_head.projection.weight = self.token_embeddings.embedding.weight
 
@@ -63,6 +65,8 @@ class ALVISTransformerLM(nn.Module):
                 raise ValueError("attention_mask must have the same shape as input_ids.")
             if attention_mask.dtype != torch.bool:
                 raise TypeError("attention_mask must be boolean (True means a real token).")
+            if torch.any(~attention_mask.any(dim=1)):
+                raise ValueError("Each batch row must contain at least one unmasked token.")
         if labels is not None and labels.shape != input_ids.shape:
             raise ValueError("labels must have the same shape as input_ids.")
 
