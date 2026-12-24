@@ -34,12 +34,15 @@ class ReasoningEngine:
     It deliberately excludes negation, expression evaluation, probabilistic
     inference, and unrestricted natural-language deduction.
     """
-    def __init__(self, *, max_facts: int = 10_000, max_rounds: int = 100) -> None:
-        for value, name in ((max_facts, "max_facts"), (max_rounds, "max_rounds")):
+    def __init__(self, *, max_facts: int = 10_000, max_rounds: int = 100,
+                 max_rule_matches: int = 100_000) -> None:
+        for value, name in ((max_facts, "max_facts"), (max_rounds, "max_rounds"),
+                            (max_rule_matches, "max_rule_matches")):
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be a positive integer.")
         self.max_facts = max_facts
         self.max_rounds = max_rounds
+        self.max_rule_matches = max_rule_matches
         self._facts: list[Fact] = []
         self._fact_by_triple: dict[tuple[str, str, str], Fact] = {}
         self._fact_by_id: dict[str, Fact] = {}
@@ -95,19 +98,17 @@ class ReasoningEngine:
         matches = tuple(fact for fact in self._facts if _match(pattern, fact, {}) is not None)
         return QueryResult(pattern=pattern, matches=matches)
 
-    def _rule_matches(self, rule: Rule) -> list[tuple[dict[str, str], tuple[Fact, ...]]]:
-        states: list[tuple[dict[str, str], tuple[Fact, ...]]] = [({}, ())]
-        for premise in rule.premises:
-            next_states = []
-            for bindings, matched in states:
-                for fact in self._facts:
-                    updated = _match(premise, fact, bindings)
-                    if updated is not None:
-                        next_states.append((updated, matched + (fact,)))
-            states = next_states
-            if not states:
-                break
-        return states
+    def _rule_matches(self, rule: Rule):
+        def visit(index: int, bindings: dict[str, str], matched: tuple[Fact, ...]):
+            if index == len(rule.premises):
+                yield bindings, matched
+                return
+            premise = rule.premises[index]
+            for fact in self._facts:
+                updated = _match(premise, fact, bindings)
+                if updated is not None:
+                    yield from visit(index + 1, updated, matched + (fact,))
+        yield from visit(0, {}, ())
 
     def run(self) -> ReasoningResult:
         derived: list[Fact] = []
@@ -117,15 +118,20 @@ class ReasoningEngine:
             rounds = round_number
             additions: list[Fact] = []
             pending = set()
+            match_count = 0
             for rule in self._rules:
                 for bindings, premises in self._rule_matches(rule):
+                    match_count += 1
+                    if match_count > self.max_rule_matches:
+                        return ReasoningResult(tuple(self._facts), tuple(derived),
+                                               rounds, False, "max_rule_matches")
                     triple = _instantiate(rule.conclusion, bindings)
                     if triple in self._fact_by_triple or triple in pending:
                         continue
                     if len(self._facts) + len(additions) >= self.max_facts:
                         stop_reason = "max_facts"
-                        return ReasoningResult(tuple(self._facts + additions),
-                            tuple(derived + additions), rounds, False, stop_reason)
+                        return ReasoningResult(tuple(self._facts), tuple(derived),
+                                               rounds, False, stop_reason)
                     additions.append(Fact(*triple, source="inference", derived_by=rule.name,
                                           premise_ids=tuple(item.id for item in premises)))
                     pending.add(triple)
