@@ -11,7 +11,8 @@ from alvis.intelligence.knowledge_retrieval import (
 
 
 def doc(title: str, content: str, **kwargs) -> KnowledgeDocument:
-    return KnowledgeDocument(title=title, content=content, source="manual", **kwargs)
+    source = kwargs.pop("source", "manual")
+    return KnowledgeDocument(title=title, content=content, source=source, **kwargs)
 
 
 class KnowledgeDocumentTests(unittest.TestCase):
