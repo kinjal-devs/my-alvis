@@ -34,6 +34,15 @@ class ModelTests(unittest.TestCase):
         row = self.model.token_embeddings.embedding.weight[0]
         self.assertTrue(torch.equal(row, torch.zeros_like(row)))
 
+    def test_padding_embedding_stays_zero_after_optimizer_step(self):
+        optimizer = torch.optim.SGD(self.model.parameters(), lr=0.1)
+        ids = torch.randint(4, 300, (2, 8))
+        loss = self.model(ids, labels=ids)["loss"]
+        loss.backward()
+        optimizer.step()
+        row = self.model.token_embeddings.embedding.weight[0]
+        self.assertTrue(torch.equal(row, torch.zeros_like(row)))
+
     def test_rejects_out_of_range_token(self):
         with self.assertRaises(ValueError):
             self.model(torch.tensor([[300]]))
