@@ -85,7 +85,7 @@ class ALVISTransformerLM(nn.Module):
                 raise ValueError("At least two positions are required to compute next-token loss.")
             loss = F.cross_entropy(
                 logits[:, :-1, :].contiguous().view(-1, self.config.vocab_size),
-                labels[:, 1:].contiguous().view(-1),
+                labels[:, 1:].long().contiguous().view(-1),
                 ignore_index=-100,
             )
         return {"logits": logits, "loss": loss}
