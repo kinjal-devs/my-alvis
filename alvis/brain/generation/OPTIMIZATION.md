@@ -1,56 +1,76 @@
 # Generation Optimization
 
-This module contains optimization building blocks used by the generation
-runtime. It is intentionally not presented as a complete serving engine.
+Layer 9 contains reusable optimization paths and serving primitives. The
+status below distinguishes functional reference implementations from
+production-scale execution systems.
 
-## Implemented primitives
+## Implemented and tested foundations
 
-- `KVCache`: per-layer append-only K/V storage with reset, lookup, and batch
-  reordering. It is a cache container; the current Transformer attention/model
-  forward path has not yet been converted to consume it.
-- Efficient attention: `CausalSelfAttention` already dispatches to PyTorch
-  scaled-dot-product attention (SDPA) when available, with a numerically stable
-  fallback. Flash kernels are selected by PyTorch only when the device, dtype,
-  and mask permit them; this project does not promise a particular kernel.
-- Dynamic INT8 quantization: inference-only CPU quantization of supported
-  `nn.Linear` modules. It is not a static/activation quantization or INT4 path.
-- Memory snapshots: CUDA allocator statistics when CUDA is available; CPU
-  process RSS is not measured by this helper.
-- `GenerationProfiler`: monotonic timing of caller-labelled stages.
-- `ContinuousBatchScheduler`: FIFO admission, capacity tracking, completion,
-  and cancellation. It does not itself run model steps or merge token tensors.
-- State-dict sharding: partition and reconstruct tensors by byte budget. This
-  is file-layout preparation, not distributed tensor/layer execution.
+- **KV cache:** per-layer K/V cache is integrated into causal attention,
+  decoder blocks, Transformer forward, and autoregressive generation. Cached
+  incremental logits are compared with full-context logits. The cache grows by
+  concatenation, so a paged/preallocated cache remains future optimization.
+- **Efficient attention:** the decoder uses PyTorch scaled-dot-product
+  attention (SDPA) with a stable fallback. PyTorch selects eligible fused
+  kernels at runtime; no particular FlashAttention kernel or speedup is
+  guaranteed.
+- **Quantization:** dynamic CPU INT8 quantization for supported Linear layers.
+  INT4, static activation quantization, and quantization-aware training are
+  not implemented.
+- **Memory management:** CUDA allocator snapshots, cache-size estimation, and
+  unused CUDA allocator cleanup. CPU process RSS monitoring and automated
+  memory-pressure policies are not implemented.
+- **Speculative decoding:** rejection-sampled draft/target decoding with
+  target verification, correction sampling, and bonus tokens. Current
+  reference implementation supports one request at a time and uses
+  full-context forwards rather than KV-cache reuse.
+- **Continuous batching:** bounded FIFO scheduler with queue admission,
+  active-slot accounting, completion, and cancellation. It is not yet a
+  continuous token-by-token engine that refills freed batch slots while
+  other requests are decoding.
+- **Parallel inference:** optional PyTorch single-process multi-GPU
+  DataParallel wrapper. This replicates the whole model on each device; it is
+  not tensor or pipeline parallelism.
+- **Model sharding:** tensor-aligned state-dict sharding, checkpoint
+  persistence, SHA-256 verification, and safe weights-only loading. This
+  prepares/stores shards but does not distribute individual layers or tensor
+  slices across devices.
+- **Performance profiling:** stage timing, actual time-to-first-token,
+  end-to-end latency, tokens/second, and CUDA peak allocated memory.
 
-## Not yet implemented
+## Public APIs
 
-- Model-integrated incremental KV-cache decoding and cache parity tests against
-  full-context decoding.
-- Speculative decoding with draft/target verification and sampling-correct
-  acceptance.
-- A serving loop that continuously batches independent requests and handles
-  per-request token state.
-- Data/tensor/pipeline parallel inference and distributed communication.
-- End-to-end shard save/load, device placement, and cross-device execution.
-- INT4, static activation quantization, quantization-aware training, and
-  quality/performance evaluation on representative checkpoints.
-- Hardware-specific profiling, benchmark harness, and before/after results.
+- `KVCache`, `estimate_kv_cache_bytes`
+- `quantize_dynamic_int8`, `DynamicInt8Linear`
+- `memory_snapshot`, `clear_device_cache`
+- `GenerationProfiler`, `benchmark_generation`
+- `ContinuousBatchScheduler`, `GenerationRequest`
+- `wrap_data_parallel`
+- `shard_state_dict`, `merge_shards`
+- `save_sharded_checkpoint`, `load_sharded_checkpoint`
+- `speculative_generate`
 
-## Correctness and deployment notes
+## Remaining production acceptance gates
 
-The KV cache stores detached tensors and must only be used for inference. The
-continuous scheduler is an admission-control primitive; callers remain
-responsible for executing and completing requests. Quantization changes
-numerical behavior and must be evaluated on a trained checkpoint before use.
-No speedup is claimed without measurements on the target hardware.
+- Preallocated/paged KV cache, cache eviction policies, and long-run memory
+  stress tests.
+- Hardware-specific SDPA/FlashAttention benchmarks and backend controls.
+- INT4 and static/activation quantization, with measured quality regressions
+  on a trained checkpoint.
+- CPU memory telemetry and robust out-of-memory recovery policies.
+- Speculative decoding with KV caches, batched requests, and measured
+  acceptance/latency improvements.
+- Continuous token-level batch execution with per-request cache slots,
+  cancellation, and dynamic refill.
+- Tensor parallelism, pipeline parallelism, distributed coordination, and
+  communication profiling.
+- Multi-device model placement and execution from saved shards.
+- Representative hardware benchmark baselines and regression thresholds.
 
 ## Acceptance status
 
-- [x] Reusable KV cache storage primitive and tests.
-- [x] SDPA attention path existed before this module and remains covered by
-  neural-network attention tests.
-- [x] Dynamic CPU INT8 linear quantization primitive and smoke test.
-- [x] Memory allocator snapshot helper and timing profiler tests.
-- [x] FIFO request scheduler primitive and tests.
-- [x] State-dict shard partition/reconstruction primitives and tests.
-- [ ] Full integration and acceptance tests for all nine Layer 9 components.
+The primitives have unit/integration coverage in the generation test suite.
+Layer 9 as a whole remains **in progress** until the remaining production
+acceptance gates are implemented and tested. No speedup or model-quality
+improvement is claimed without measurements on a trained checkpoint and
+target hardware.
