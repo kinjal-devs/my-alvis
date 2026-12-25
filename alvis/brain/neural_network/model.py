@@ -21,6 +21,8 @@ class ALVISTransformerLM(nn.Module):
     final normalization -> vocabulary projection.
     """
 
+    supports_kv_cache = True
+
     def __init__(self, config: TransformerConfig) -> None:
         super().__init__()
         self.config = config
@@ -125,7 +127,11 @@ class ALVISTransformerLM(nn.Module):
             raise ValueError("input_ids contains an ID outside the configured vocabulary.")
 
         if attention_mask is None:
-            attention_mask = input_ids.ne(self.config.pad_token_id)
+            current_valid = input_ids.ne(self.config.pad_token_id)
+            if past_length:
+                attention_mask = torch.cat((torch.ones((input_ids.shape[0], past_length), dtype=torch.bool, device=input_ids.device), current_valid), dim=1)
+            else:
+                attention_mask = current_valid
         else:
             if attention_mask.shape != (input_ids.shape[0], past_length + input_ids.shape[1]):
                 raise ValueError("attention_mask must cover past and current input positions.")
