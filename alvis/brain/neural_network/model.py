@@ -98,16 +98,28 @@ class ALVISTransformerLM(nn.Module):
     def forward(self, input_ids: torch.Tensor,
                 attention_mask: torch.Tensor | None = None,
                 labels: torch.Tensor | None = None,
-                position_ids: torch.Tensor | None = None
-                ) -> dict[str, torch.Tensor | None]:
+                position_ids: torch.Tensor | None = None,
+                past_key_values: tuple[tuple[torch.Tensor, torch.Tensor], ...] | None = None,
+                use_cache: bool = False
+                ) -> dict[str, torch.Tensor | tuple | None]:
         if input_ids.dtype not in (torch.int32, torch.int64):
             raise TypeError("input_ids must contain integer token IDs.")
         if input_ids.ndim != 2:
             raise ValueError("input_ids must have shape (batch, sequence).")
         if input_ids.shape[1] == 0:
             raise ValueError("input_ids must contain at least one token.")
-        if input_ids.shape[1] > self.config.max_seq_len:
-            raise ValueError("Input sequence exceeds configured max_seq_len.")
+        past_length = 0
+        if past_key_values is not None:
+            if len(past_key_values) != len(self.blocks):
+                raise ValueError("past_key_values must contain one entry per decoder block.")
+            if past_key_values:
+                past_length = past_key_values[0][0].shape[-2]
+                if any(pair[0].shape[-2] != past_length for pair in past_key_values):
+                    raise ValueError("All layer caches must have the same sequence length.")
+        if past_length + input_ids.shape[1] > self.config.max_seq_len:
+            raise ValueError("Cached input plus current tokens exceeds configured max_seq_len.")
+        if labels is not None and (past_key_values is not None or use_cache):
+            raise ValueError("labels/loss cannot be combined with cached inference.")
         if input_ids.numel() and (torch.any(input_ids < 0)
                                   or torch.any(input_ids >= self.config.vocab_size)):
             raise ValueError("input_ids contains an ID outside the configured vocabulary.")
@@ -115,8 +127,8 @@ class ALVISTransformerLM(nn.Module):
         if attention_mask is None:
             attention_mask = input_ids.ne(self.config.pad_token_id)
         else:
-            if attention_mask.shape != input_ids.shape:
-                raise ValueError("attention_mask must have the same shape as input_ids.")
+            if attention_mask.shape != (input_ids.shape[0], past_length + input_ids.shape[1]):
+                raise ValueError("attention_mask must cover past and current input positions.")
             if attention_mask.dtype != torch.bool:
                 raise TypeError("attention_mask must be boolean (True means a real token).")
             attention_mask = attention_mask.to(device=input_ids.device)
@@ -131,9 +143,18 @@ class ALVISTransformerLM(nn.Module):
             if labels.shape[1] < 2:
                 raise ValueError("At least two positions are required to compute next-token loss.")
 
-        hidden_states = self.embedding(input_ids, attention_mask, position_ids)
-        for block in self.blocks:
-            hidden_states = block(hidden_states, attention_mask)
+        if position_ids is None and past_length:
+            position_ids = torch.arange(past_length, past_length + input_ids.shape[1], device=input_ids.device).unsqueeze(0).expand(input_ids.shape[0], -1)
+        current_mask = attention_mask[:, -input_ids.shape[1]:]
+        hidden_states = self.embedding(input_ids, current_mask, position_ids)
+        presents = []
+        for index, block in enumerate(self.blocks):
+            layer_past = None if past_key_values is None else past_key_values[index]
+            if use_cache:
+                hidden_states, present = block(hidden_states, attention_mask, layer_past, True)
+                presents.append(present)
+            else:
+                hidden_states = block(hidden_states, attention_mask, layer_past, False)
         logits = self.output_head(self.final_norm(hidden_states))
 
         loss = None
@@ -144,7 +165,10 @@ class ALVISTransformerLM(nn.Module):
                 logits[:, :-1, :].contiguous().view(-1, self.config.vocab_size),
                 targets.contiguous().view(-1), ignore_index=-100,
             )
-        return {"logits": logits, "loss": loss}
+        result = {"logits": logits, "loss": loss}
+        if use_cache:
+            result["past_key_values"] = tuple(presents)
+        return result
 
     @torch.no_grad()
     def generate(
