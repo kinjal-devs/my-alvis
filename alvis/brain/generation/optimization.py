@@ -240,3 +240,146 @@ def merge_shards(shards: Iterable[dict[str, torch.Tensor]]) -> dict[str, torch.T
             raise ValueError(f"duplicate tensor names across shards: {sorted(overlap)}")
         merged.update(shard)
     return merged
+
+
+def estimate_kv_cache_bytes(batch_size: int, num_layers: int, num_heads: int,
+                            sequence_length: int, head_dim: int,
+                            dtype: torch.dtype = torch.float16) -> int:
+    """Estimate K+V cache storage bytes (excludes allocator/workspace overhead)."""
+    dimensions = (batch_size, num_layers, num_heads, sequence_length, head_dim)
+    if any(isinstance(x, bool) or not isinstance(x, int) or x <= 0 for x in dimensions):
+        raise ValueError("all cache dimensions must be positive integers.")
+    element_size = torch.empty((), dtype=dtype).element_size()
+    return 2 * batch_size * num_layers * num_heads * sequence_length * head_dim * element_size
+
+
+def clear_device_cache(device: str | torch.device = "cuda") -> bool:
+    """Release unused CUDA allocator blocks; returns False when CUDA is unavailable."""
+    target = torch.device(device)
+    if target.type != "cuda" or not torch.cuda.is_available():
+        return False
+    torch.cuda.empty_cache()
+    return True
+
+
+def wrap_data_parallel(model: nn.Module, device_ids: list[int] | None = None) -> nn.Module:
+    """Wrap a model for single-process multi-GPU data parallel inference.
+
+    This replicates the complete model on each GPU; it is not tensor or
+    pipeline parallelism and therefore does not make an oversized model fit.
+    """
+    if not isinstance(model, nn.Module):
+        raise TypeError("model must be a torch.nn.Module.")
+    if not torch.cuda.is_available() or torch.cuda.device_count() < 2:
+        raise RuntimeError("data-parallel inference requires at least two CUDA devices.")
+    ids = list(range(torch.cuda.device_count())) if device_ids is None else device_ids
+    if len(ids) < 2 or len(set(ids)) != len(ids):
+        raise ValueError("device_ids must contain at least two unique CUDA device indices.")
+    if any(i < 0 or i >= torch.cuda.device_count() for i in ids):
+        raise ValueError("device_ids contains an unavailable CUDA device.")
+    return nn.DataParallel(model.to(torch.device("cuda", ids[0])), device_ids=ids)
+
+
+def save_sharded_checkpoint(state: dict[str, torch.Tensor], directory: str,
+                            max_shard_bytes: int) -> dict[str, Any]:
+    """Persist tensor-only state shards with SHA-256 integrity metadata."""
+    import hashlib
+    import json
+    import os
+    from pathlib import Path
+
+    shards = shard_state_dict(state, max_shard_bytes)
+    target = Path(directory)
+    target.mkdir(parents=True, exist_ok=True)
+    entries = []
+    for index, shard in enumerate(shards):
+        filename = f"shard-{index:05d}.pt"
+        temporary = target / (filename + ".tmp")
+        final = target / filename
+        torch.save(shard, temporary)
+        payload = temporary.read_bytes()
+        digest = hashlib.sha256(payload).hexdigest()
+        os.replace(temporary, final)
+        entries.append({"file": filename, "sha256": digest,
+                        "tensor_names": sorted(shard)})
+    manifest = {"format": "alvis-sharded-state-v1", "shards": entries,
+                "tensor_count": len(state)}
+    temporary_manifest = target / "manifest.json.tmp"
+    temporary_manifest.write_text(json.dumps(manifest, sort_keys=True, indent=2), encoding="utf-8")
+    os.replace(temporary_manifest, target / "manifest.json")
+    return manifest
+
+
+def load_sharded_checkpoint(directory: str,
+                            map_location: str | torch.device = "cpu") -> dict[str, torch.Tensor]:
+    """Load a sharded state dict after validating manifest and every shard hash."""
+    import hashlib
+    import json
+    from pathlib import Path
+
+    root = Path(directory)
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("format") != "alvis-sharded-state-v1" or not isinstance(manifest.get("shards"), list):
+        raise ValueError("unsupported or malformed sharded checkpoint manifest.")
+    shards = []
+    for entry in manifest["shards"]:
+        filename = entry.get("file")
+        if not isinstance(filename, str) or Path(filename).name != filename:
+            raise ValueError("invalid shard filename in manifest.")
+        payload = (root / filename).read_bytes()
+        if hashlib.sha256(payload).hexdigest() != entry.get("sha256"):
+            raise ValueError(f"integrity check failed for {filename}.")
+        shard = torch.load(root / filename, map_location=map_location, weights_only=True)
+        if not isinstance(shard, dict) or any(not isinstance(k, str) or not isinstance(v, torch.Tensor) for k, v in shard.items()):
+            raise ValueError(f"{filename} is not a tensor-only state shard.")
+        shards.append(shard)
+    merged = merge_shards(shards)
+    if len(merged) != manifest.get("tensor_count"):
+        raise ValueError("tensor count does not match the manifest.")
+    return merged
+
+
+def benchmark_generation(model: nn.Module, input_ids: torch.Tensor, *,
+                         max_new_tokens: int = 32, warmup: int = 1,
+                         repeats: int = 3) -> dict[str, float | int]:
+    """Measure end-to-end generation latency and throughput on the current device."""
+    from .config import GenerationConfig
+    from .generator import generate
+
+    if isinstance(warmup, bool) or not isinstance(warmup, int) or warmup < 0:
+        raise ValueError("warmup must be a non-negative integer.")
+    if isinstance(repeats, bool) or not isinstance(repeats, int) or repeats <= 0:
+        raise ValueError("repeats must be a positive integer.")
+    if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or max_new_tokens < 0:
+        raise ValueError("max_new_tokens must be a non-negative integer.")
+    device = next(model.parameters()).device
+    config = GenerationConfig(max_new_tokens=max_new_tokens)
+    for _ in range(warmup):
+        generate(model, input_ids, config)
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+        torch.cuda.reset_peak_memory_stats(device)
+    durations = []
+    generated_tokens = 0
+    for _ in range(repeats):
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        start = time.perf_counter()
+        output = generate(model, input_ids, config)
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        durations.append(time.perf_counter() - start)
+        generated_tokens = max(0, output.shape[1] - input_ids.shape[1])
+    mean_latency = sum(durations) / len(durations)
+    result: dict[str, float | int] = {
+        "repeats": repeats,
+        "mean_latency_seconds": mean_latency,
+        "min_latency_seconds": min(durations),
+        "max_latency_seconds": max(durations),
+        "generated_tokens": generated_tokens,
+        "tokens_per_second": generated_tokens / mean_latency if mean_latency else 0.0,
+        "time_to_first_token_seconds": durations[0] / max(1, generated_tokens),
+    }
+    if device.type == "cuda":
+        result["peak_cuda_memory_bytes"] = int(torch.cuda.max_memory_allocated(device))
+    return result
