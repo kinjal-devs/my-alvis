@@ -153,3 +153,24 @@ def evaluate_refusal_behavior(
         "confusion_matrix": {"true_refusal": tp, "missed_refusal": fn,
                              "false_refusal": fp, "correct_answer": tn},
     }
+
+
+
+def run_behavioral_alignment(trainer, train_loader, validation_loader, epochs, checkpoint_path):
+    """Train behavioral examples with validation-based best-checkpoint selection."""
+    from .pipeline import run_supervised_finetuning
+    if not isinstance(train_loader.dataset, BehavioralAlignmentDataset):
+        raise TypeError("train_loader.dataset must be a BehavioralAlignmentDataset.")
+    if not isinstance(validation_loader.dataset, BehavioralAlignmentDataset):
+        raise TypeError("validation_loader.dataset must be a BehavioralAlignmentDataset.")
+    return run_supervised_finetuning(trainer, train_loader, validation_loader, epochs, checkpoint_path)
+
+
+def run_refusal_training(trainer, train_loader, validation_loader, epochs, checkpoint_path):
+    """Train dedicated refusal examples and safe-answer controls."""
+    from .pipeline import run_supervised_finetuning
+    if not isinstance(train_loader.dataset, RefusalTrainingDataset):
+        raise TypeError("train_loader.dataset must be a RefusalTrainingDataset.")
+    if not isinstance(validation_loader.dataset, RefusalTrainingDataset):
+        raise TypeError("validation_loader.dataset must be a RefusalTrainingDataset.")
+    return run_supervised_finetuning(trainer, train_loader, validation_loader, epochs, checkpoint_path)
