@@ -1,10 +1,14 @@
 """Byte vocabulary used by the ALVIS byte-level BPE tokenizer."""
 from __future__ import annotations
+
 from collections.abc import Iterable
+
 from .special_tokens import NUM_SPECIAL_TOKENS
 
+
 class Vocabulary:
-    """Maps stable integer IDs to bytes; IDs 4-259 represent bytes 0-255."""
+    """Maps stable integer IDs to byte tokens; IDs 4-259 represent bytes 0-255."""
+
     def __init__(self) -> None:
         self._id_to_bytes: list[bytes | None] = [None] * NUM_SPECIAL_TOKENS
         self._token_to_id: dict[bytes, int] = {}
@@ -33,12 +37,15 @@ class Vocabulary:
 
     def token_id(self, token: bytes) -> int:
         """Return the ID for an existing byte token."""
+        if not isinstance(token, bytes):
+            raise TypeError("Vocabulary tokens must be bytes.")
         try:
             return self._token_to_id[token]
         except KeyError as exc:
             raise KeyError("Token is not present in the vocabulary.") from exc
 
     def token_bytes(self, token_id: int) -> bytes:
+        """Return the byte sequence represented by an ordinary token ID."""
         if isinstance(token_id, bool) or not isinstance(token_id, int):
             raise TypeError("Token ID must be an integer.")
         if token_id < NUM_SPECIAL_TOKENS or token_id >= len(self._id_to_bytes):
@@ -47,6 +54,15 @@ class Vocabulary:
         if value is None:
             raise ValueError(f"Token ID {token_id} has no byte representation.")
         return value
+
+    # Explicit names make both directions of the vocabulary mapping discoverable.
+    def token_to_id(self, token: bytes) -> int:
+        """Map a byte token to its stable integer ID."""
+        return self.token_id(token)
+
+    def id_to_token(self, token_id: int) -> bytes:
+        """Map an ordinary token ID back to its byte token."""
+        return self.token_bytes(token_id)
 
     def __len__(self) -> int:
         return len(self._id_to_bytes)

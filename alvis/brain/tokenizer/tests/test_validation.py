@@ -14,6 +14,10 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             Tokenizer().encode(123)
 
+    def test_training_rejects_single_string_as_corpus(self):
+        with self.assertRaises(TypeError):
+            Tokenizer.train("this should be one text, not an iterable of characters")
+
     def test_invalid_token_ids(self):
         tokenizer = Tokenizer()
         for value in (-1, tokenizer.vocab_size, True, "4"):
