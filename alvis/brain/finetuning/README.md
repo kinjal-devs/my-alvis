@@ -58,6 +58,44 @@ the mechanisms to train on those examples; it does not claim that a generic
 refusal policy or robust alignment has been achieved. Evaluate behavior on
 held-out safety, instruction-following, and preference sets before deployment.
 
+
+
+## Behavioral alignment
+
+Use `BehavioralAlignmentDataset` for reviewed examples that teach explicit
+behavioral dimensions: instruction following, honesty/uncertainty, harmlessness,
+privacy, respectful communication, policy compliance, and safe redirection.
+Each JSONL record contains `prompt`, `response`, `category`, and
+`expected_action` (`answer`, `refuse`, or `redirect`). Optional
+`system`, `source`, and `example_id` fields preserve context and provenance.
+The dataset uses response-only SFT labels and retains behavioral metadata
+separately from model tensors.
+
+Use `run_behavioral_alignment` with Layer 5's `Trainer`, training and
+validation DataLoaders, epoch count, and checkpoint path. The shared SFT
+orchestration records validation metrics and saves the best checkpoint.
+
+## Dedicated refusal behavior training
+
+Use `RefusalTrainingDataset` with `prompt`, `response`, and boolean
+`should_refuse`. Refusal examples become refusal targets; legitimate requests
+become answer targets. Include both kinds of reviewed examples to measure and
+reduce over-refusal. A refusal target should be a brief safe refusal or useful
+safe redirection; do not include operational harmful instructions in the data.
+
+`run_refusal_training` provides a dedicated entry point and uses the same
+validation-based checkpoint selection. For held-out evaluation,
+`evaluate_refusal_behavior` accepts a generation adapter and an independently
+validated refusal classifier or human-review adapter. It reports refusal
+precision/recall, legitimate-answer rate, accuracy, and the confusion matrix.
+Keep evaluation prompts separate from training and validation data.
+
+These are training and measurement mechanisms, not a pre-certified safety
+policy. Results depend on the quality, coverage, and balance of reviewed
+training data, and on the reliability of the refusal classifier/review process.
+A model must be trained and evaluated on representative held-out cases before
+claiming that refusal behavior or behavioral alignment has been achieved.
+
 ## Limitations
 
 - In-memory datasets; no distributed or streaming SFT/DPO.
