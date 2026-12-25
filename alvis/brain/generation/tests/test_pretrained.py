@@ -73,6 +73,8 @@ class PretrainedBackendTests(unittest.TestCase):
         self.assertEqual(self.model.generate_kwargs["top_k"], 20)
         self.assertEqual(self.model.generate_kwargs["top_p"], 0.8)
         self.assertEqual(self.model.generate_kwargs["repetition_penalty"], 1.1)
+        self.assertEqual(self.model.generate_kwargs["eos_token_id"], 2)
+        self.assertEqual(self.model.generate_kwargs["pad_token_id"], 0)
 
     def test_greedy_mode_does_not_pass_sampling_only_parameters(self):
         self.backend.chat([{"role": "user", "content": "Hello"}],
@@ -80,6 +82,13 @@ class PretrainedBackendTests(unittest.TestCase):
         self.assertFalse(self.model.generate_kwargs["do_sample"])
         self.assertNotIn("temperature", self.model.generate_kwargs)
         self.assertNotIn("top_p", self.model.generate_kwargs)
+
+    def test_seeded_generation_uses_local_rng_and_runs(self):
+        result = self.backend.chat(
+            [{"role": "user", "content": "Hello"}],
+            GenerationConfig(max_new_tokens=2, seed=123),
+        )
+        self.assertEqual(result, "pretrained response")
 
     def test_generate_wraps_prompt_as_user_message(self):
         self.backend.generate("Explain attention.", system_prompt="Be concise.")
