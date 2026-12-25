@@ -10,7 +10,7 @@ from alvis.brain.generation.optimization import (
     quantize_dynamic_int8, memory_snapshot, GenerationProfiler,
     shard_state_dict, merge_shards, estimate_kv_cache_bytes,
     clear_device_cache, save_sharded_checkpoint, load_sharded_checkpoint,
-    benchmark_generation,
+    benchmark_generation, shard_model_across_devices,
 )
 
 
@@ -125,6 +125,20 @@ class ExtendedOptimizationTests(unittest.TestCase):
     def test_clear_device_cache_is_safe_without_cuda(self):
         if not torch.cuda.is_available():
             self.assertFalse(clear_device_cache("cuda"))
+
+
+    def test_pipeline_sharded_model_matches_unsharded_logits(self):
+        from alvis.brain.neural_network import ALVISTransformerLM, TransformerConfig
+        model = ALVISTransformerLM(TransformerConfig(
+            vocab_size=16, d_model=8, n_heads=2, n_layers=2,
+            d_ff=16, max_seq_len=8, dropout=0.0,
+        )).eval()
+        sharded = shard_model_across_devices(model, ["cpu", "cpu"])
+        tokens = torch.tensor([[1, 4, 5]])
+        with torch.inference_mode():
+            expected = model(tokens)["logits"]
+            actual = sharded(tokens)["logits"]
+        self.assertTrue(torch.allclose(expected, actual, atol=1e-6, rtol=1e-5))
 
     def test_benchmark_reports_real_metrics(self):
         from alvis.brain.neural_network import ALVISTransformerLM, TransformerConfig
