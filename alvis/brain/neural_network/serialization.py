@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import pickle
 from pathlib import Path
 import tempfile
 from typing import Any
@@ -10,6 +11,17 @@ import torch
 from torch import nn
 
 WEIGHTS_FORMAT_VERSION = 1
+
+
+def _safe_metadata(value: Any) -> bool:
+    if value is None or isinstance(value, (str, bool, int, float, torch.Tensor)):
+        return True
+    if isinstance(value, (list, tuple)):
+        return all(_safe_metadata(item) for item in value)
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and _safe_metadata(item)
+                   for key, item in value.items())
+    return False
 
 
 def save_weights(path: str | os.PathLike[str], model: nn.Module, *,
@@ -23,6 +35,8 @@ def save_weights(path: str | os.PathLike[str], model: nn.Module, *,
         raise TypeError("model must be a torch.nn.Module.")
     if metadata is not None and not isinstance(metadata, dict):
         raise TypeError("metadata must be a dictionary.")
+    if metadata is not None and not _safe_metadata(metadata):
+        raise TypeError("metadata may contain only strings, numbers, booleans, None, tensors, and nested lists/tuples/dictionaries with string keys.")
     state = {name: tensor.detach().cpu().clone()
              for name, tensor in model.state_dict().items()}
     payload = {
@@ -54,7 +68,7 @@ def load_weights(path: str | os.PathLike[str], model: nn.Module, *,
         raise TypeError("strict must be a boolean.")
     try:
         payload = torch.load(path, map_location=map_location, weights_only=True)
-    except (OSError, RuntimeError, EOFError) as exc:
+    except (OSError, RuntimeError, EOFError, pickle.UnpicklingError) as exc:
         raise ValueError(f"Could not read model weights: {exc}") from exc
     if not isinstance(payload, dict) or payload.get("format_version") != WEIGHTS_FORMAT_VERSION:
         raise ValueError("Unsupported or invalid model-weight file.")
