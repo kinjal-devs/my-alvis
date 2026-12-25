@@ -30,8 +30,8 @@ class PagedGenerationTests(unittest.TestCase):
         cache = self.make_cache(max_blocks=8)
         actual = generate_paged(self.model, prompt, cache, config, sequence_id="case")
         self.assertTrue(torch.equal(actual, expected))
-        self.assertEqual(cache.sequence_length("case", 0), 6)
-        self.assertEqual(cache.sequence_length("case", 1), 6)
+        self.assertEqual(cache.sequence_length("case", 0), 7)
+        self.assertEqual(cache.sequence_length("case", 1), 7)
 
     def test_paged_generation_rebuilds_cache_at_context_boundary(self):
         prompt = torch.tensor([[1, 5, 7, 9, 11, 13]])
@@ -53,7 +53,7 @@ class PagedGenerationTests(unittest.TestCase):
 
     def test_paged_cache_truncate_release_and_page_reuse(self):
         cache = self.make_cache(block_size=2, max_blocks=4)
-        keys = torch.arange(24, dtype=torch.float32).reshape(1, 4, 3, 2)
+        keys = torch.arange(48, dtype=torch.float32).reshape(1, 4, 3, 4)
         cache.append(0, ["first"], keys, keys + 1)
         self.assertEqual(cache.sequence_length("first", 0), 3)
         restored, restored_values = cache.get(0, "first")
@@ -66,7 +66,7 @@ class PagedGenerationTests(unittest.TestCase):
 
     def test_paged_cache_capacity_failure_does_not_leak_pages(self):
         cache = self.make_cache(block_size=2, max_blocks=1)
-        keys = torch.ones(1, 4, 3, 2)
+        keys = torch.ones(1, 4, 3, 4)
         with self.assertRaises(RuntimeError):
             cache.append(0, ["too-large"], keys, keys)
         self.assertEqual(cache.free_blocks, 1)
