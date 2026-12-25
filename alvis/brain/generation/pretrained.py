@@ -92,6 +92,16 @@ class PretrainedLLM:
             kwargs["top_p"] = config.top_p
             if config.top_k is not None:
                 kwargs["top_k"] = config.top_k
+        eos_token_id = config.eos_token_id
+        if eos_token_id is None:
+            eos_token_id = getattr(self.tokenizer, "eos_token_id", None)
+        pad_token_id = getattr(self.tokenizer, "pad_token_id", None)
+        if pad_token_id is None:
+            pad_token_id = eos_token_id
+        if eos_token_id is not None:
+            kwargs["eos_token_id"] = eos_token_id
+        if pad_token_id is not None:
+            kwargs["pad_token_id"] = pad_token_id
         return kwargs
 
     def _run_generate(self, kwargs: dict[str, Any], inputs: dict[str, torch.Tensor]) -> torch.Tensor:
