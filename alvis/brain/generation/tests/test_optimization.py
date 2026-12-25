@@ -1,12 +1,16 @@
 """Tests for generation optimization primitives."""
 import unittest
+import tempfile
+from pathlib import Path
 import torch
 from torch import nn
 
 from alvis.brain.generation.optimization import (
     KVCache, GenerationRequest, ContinuousBatchScheduler,
     quantize_dynamic_int8, memory_snapshot, GenerationProfiler,
-    shard_state_dict, merge_shards,
+    shard_state_dict, merge_shards, estimate_kv_cache_bytes,
+    clear_device_cache, save_sharded_checkpoint, load_sharded_checkpoint,
+    benchmark_generation,
 )
 
 
@@ -98,6 +102,41 @@ class ShardingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             merge_shards([{"x": torch.zeros(1)}, {"x": torch.ones(1)}])
 
+
+
+class ExtendedOptimizationTests(unittest.TestCase):
+    def test_kv_cache_memory_estimate(self):
+        self.assertEqual(estimate_kv_cache_bytes(1, 2, 4, 8, 16, torch.float16), 4096)
+        with self.assertRaises(ValueError):
+            estimate_kv_cache_bytes(0, 2, 4, 8, 16)
+
+    def test_sharded_checkpoint_round_trip_and_integrity(self):
+        state = {"weight": torch.randn(8, 8), "bias": torch.randn(8)}
+        with tempfile.TemporaryDirectory() as directory:
+            save_sharded_checkpoint(state, directory, 64)
+            restored = load_sharded_checkpoint(directory)
+            self.assertEqual(set(restored), set(state))
+            self.assertTrue(torch.equal(restored["weight"], state["weight"]))
+            shard = next(Path(directory).glob("shard-*.pt"))
+            shard.write_bytes(shard.read_bytes() + b"corruption")
+            with self.assertRaises(ValueError):
+                load_sharded_checkpoint(directory)
+
+    def test_clear_device_cache_is_safe_without_cuda(self):
+        if not torch.cuda.is_available():
+            self.assertFalse(clear_device_cache("cuda"))
+
+    def test_benchmark_reports_real_metrics(self):
+        from alvis.brain.neural_network import ALVISTransformerLM, TransformerConfig
+        model = ALVISTransformerLM(TransformerConfig(
+            vocab_size=16, d_model=8, n_heads=2, n_layers=1,
+            d_ff=16, max_seq_len=8, dropout=0.0,
+        )).eval()
+        result = benchmark_generation(model, torch.tensor([[1, 4]]),
+                                      max_new_tokens=2, warmup=0, repeats=1)
+        self.assertEqual(result["generated_tokens"], 2)
+        self.assertGreaterEqual(result["time_to_first_token_seconds"], 0.0)
+        self.assertGreaterEqual(result["tokens_per_second"], 0.0)
 
 if __name__ == "__main__":
     unittest.main()
