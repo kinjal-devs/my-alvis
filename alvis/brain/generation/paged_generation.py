@@ -88,7 +88,7 @@ def generate_paged(
                     cache.append(layer, [sequence_id], key, value)
                 next_logits = output["logits"][:, -1, :]
                 continue
-            past = tuple(cache.get(layer) for layer in range(cache.num_layers))
+            past = tuple(cache.get(layer, sequence_id) for layer in range(cache.num_layers))
             cache_length = cache.sequence_length(sequence_id, 0)
             position = torch.tensor([[cache_length]], device=input_ids.device)
             mask = torch.ones((1, cache_length + 1), dtype=torch.bool, device=input_ids.device)
