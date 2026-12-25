@@ -23,6 +23,7 @@ class TransformerConfig:
     scale_token_embeddings: bool = False
     initializer_range: float = 0.02
     scale_residual_projections: bool = True
+    sliding_window_size: int | None = None
 
     def __post_init__(self) -> None:
         for name in ("vocab_size", "d_model", "n_heads", "n_layers", "max_seq_len"):
@@ -54,5 +55,11 @@ class TransformerConfig:
             raise ValueError("scale_token_embeddings must be a boolean.")
         if not isinstance(self.scale_residual_projections, bool):
             raise ValueError("scale_residual_projections must be a boolean.")
+        if self.sliding_window_size is not None and (
+            isinstance(self.sliding_window_size, bool)
+            or not isinstance(self.sliding_window_size, int)
+            or self.sliding_window_size <= 0
+        ):
+            raise ValueError("sliding_window_size must be a positive integer or None.")
         if self.position_embedding_type not in {"learned", "sinusoidal"}:
             raise ValueError("position_embedding_type must be 'learned' or 'sinusoidal'.")
