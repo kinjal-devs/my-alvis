@@ -72,6 +72,16 @@ class PagedGenerationTests(unittest.TestCase):
         self.assertEqual(cache.free_blocks, 1)
         self.assertEqual(cache.sequence_length("too-large", 0), 0)
 
+    def test_generation_failure_releases_partial_layer_allocations(self):
+        cache = self.make_cache(max_blocks=1)
+        with self.assertRaises(RuntimeError):
+            generate_paged(
+                self.model, torch.tensor([[1, 2]]), cache,
+                GenerationConfig(max_new_tokens=1), sequence_id="partial",
+            )
+        self.assertEqual(cache.free_blocks, 1)
+        self.assertEqual(cache.sequence_length("partial", 0), 0)
+
     def test_paged_generation_restores_training_mode(self):
         self.model.train()
         cache = self.make_cache(max_blocks=8)
