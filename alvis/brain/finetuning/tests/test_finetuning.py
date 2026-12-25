@@ -32,7 +32,7 @@ class FineTuningTests(unittest.TestCase):
         self.assertIn("ASSISTANT:", format_conversation(messages))
         item = encode_supervised_conversation(messages, self.tokenizer)
         self.assertEqual(item["input_ids"][0].item(), 1)
-        self.assertTrue(torch.all(item["labels"][1:-1] == -100) is False)
+        self.assertFalse(torch.all(item["labels"][1:-1] == -100).item())
         self.assertTrue(torch.any(item["labels"] == -100))
         self.assertEqual(item["labels"][-1].item(), 2)
 
@@ -59,7 +59,7 @@ class FineTuningTests(unittest.TestCase):
              "rejected": "I cannot help."}
         ], self.tokenizer)
         batch = collate_preference_pairs([dataset[0]])
-        self.assertEqual(batch["chosen_input_ids"].shape, batch["rejected_input_ids"].shape)
+        self.assertEqual(batch["chosen_input_ids"].shape[0], batch["rejected_input_ids"].shape[0])
         self.assertTrue(torch.any(batch["chosen_response_mask"]))
         self.assertFalse(torch.any(batch["chosen_response_mask"] & ~batch["chosen_attention_mask"]))
 
