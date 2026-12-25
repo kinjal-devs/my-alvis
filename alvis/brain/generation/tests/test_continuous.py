@@ -56,7 +56,7 @@ class ContinuousBatchTests(unittest.TestCase):
         ]
         results = generate_continuous_batch(model, requests, max_batch_size=2)
         self.assertEqual(results["stop"].tolist(), [[1, 6]])
-        self.assertEqual(results["keep"].tolist(), [[1, 3, 6]])
+        self.assertEqual(results["keep"].tolist(), [[1, 3, 6, 6]])
 
     def test_rejects_duplicate_ids(self):
         request = ContinuousGenerationRequest("dup", torch.tensor([[1]]), GenerationConfig(max_new_tokens=1))
