@@ -344,7 +344,7 @@ def benchmark_generation(model: nn.Module, input_ids: torch.Tensor, *,
                          repeats: int = 3) -> dict[str, float | int]:
     """Measure end-to-end generation latency and throughput on the current device."""
     from .config import GenerationConfig
-    from .generator import generate
+    from .generator import stream_generate
 
     if isinstance(warmup, bool) or not isinstance(warmup, int) or warmup < 0:
         raise ValueError("warmup must be a non-negative integer.")
@@ -360,16 +360,27 @@ def benchmark_generation(model: nn.Module, input_ids: torch.Tensor, *,
         torch.cuda.synchronize(device)
         torch.cuda.reset_peak_memory_stats(device)
     durations = []
+    first_token_latencies = []
     generated_tokens = 0
     for _ in range(repeats):
         if device.type == "cuda":
             torch.cuda.synchronize(device)
         start = time.perf_counter()
-        output = generate(model, input_ids, config)
+        stream = stream_generate(model, input_ids, config)
+        try:
+            first = next(stream, None)
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            first_token_latencies.append(time.perf_counter() - start if first is not None else 0.0)
+            count = 1 if first is not None else 0
+            for _token in stream:
+                count += 1
+        finally:
+            stream.close()
         if device.type == "cuda":
             torch.cuda.synchronize(device)
         durations.append(time.perf_counter() - start)
-        generated_tokens = max(0, output.shape[1] - input_ids.shape[1])
+        generated_tokens = count
     mean_latency = sum(durations) / len(durations)
     result: dict[str, float | int] = {
         "repeats": repeats,
@@ -378,7 +389,7 @@ def benchmark_generation(model: nn.Module, input_ids: torch.Tensor, *,
         "max_latency_seconds": max(durations),
         "generated_tokens": generated_tokens,
         "tokens_per_second": generated_tokens / mean_latency if mean_latency else 0.0,
-        "time_to_first_token_seconds": durations[0] / max(1, generated_tokens),
+        "time_to_first_token_seconds": sum(first_token_latencies) / len(first_token_latencies),
     }
     if device.type == "cuda":
         result["peak_cuda_memory_bytes"] = int(torch.cuda.max_memory_allocated(device))
