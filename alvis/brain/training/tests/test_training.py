@@ -23,6 +23,10 @@ class TrainingTests(unittest.TestCase):
             warmup_steps=2, gradient_accumulation_steps=2,
         )
 
+    def _loader(self):
+        dataset = CausalLanguageModelingDataset([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 4)
+        return DataLoader(dataset, batch_size=2, collate_fn=collate_language_modeling)
+
     def test_dataset_chunks_and_collates(self):
         dataset = CausalLanguageModelingDataset(list(range(1, 12)), 4, stride=3)
         self.assertGreater(len(dataset), 0)
@@ -31,43 +35,57 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(batch["attention_mask"].dtype, torch.bool)
         self.assertEqual(batch["labels"].shape, batch["input_ids"].shape)
 
-    def test_invalid_data_is_rejected(self):
+    def test_invalid_data_and_config_are_rejected(self):
         with self.assertRaises(ValueError):
             CausalLanguageModelingDataset([1], 4)
         with self.assertRaises(ValueError):
             collate_language_modeling([])
         with self.assertRaises(ValueError):
             TrainingConfig(warmup_steps=10, total_steps=10)
+        with self.assertRaises(ValueError):
+            TrainingConfig(min_learning_rate_ratio=float("nan"))
+        with self.assertRaises(ValueError):
+            TrainingConfig(betas=(0.9, float("inf")))
+        with self.assertRaises(ValueError):
+            TrainingConfig(precision="int8")
 
     def test_train_and_evaluate(self):
-        dataset = CausalLanguageModelingDataset([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 4)
-        loader = DataLoader(dataset, batch_size=2, collate_fn=collate_language_modeling)
         model = ALVISTransformerLM(self.model_config)
         trainer = Trainer(model, self.training_config, device="cpu")
-        metrics = trainer.train_epoch(loader)
+        metrics = trainer.train_epoch(self._loader())
         self.assertTrue(torch.isfinite(torch.tensor(metrics["loss"])))
         self.assertGreater(trainer.state.step, 0)
         model.train()
-        evaluated = trainer.evaluate(loader)
+        evaluated = trainer.evaluate(self._loader())
         self.assertTrue(torch.isfinite(torch.tensor(evaluated["perplexity"])))
         self.assertTrue(model.training)
 
-    def test_checkpoint_round_trip(self):
+    def test_fp16_is_rejected_on_cpu(self):
+        model = ALVISTransformerLM(self.model_config)
+        with self.assertRaises(ValueError):
+            Trainer(model, TrainingConfig(total_steps=10, precision="fp16"), device="cpu")
+
+    def test_checkpoint_round_trip_restores_training_state(self):
         model = ALVISTransformerLM(self.model_config)
         trainer = Trainer(model, self.training_config, device="cpu")
-        dataset = CausalLanguageModelingDataset([1, 2, 3, 4, 5, 6], 4)
-        loader = DataLoader(dataset, batch_size=2, collate_fn=collate_language_modeling)
-        trainer.train_epoch(loader)
+        trainer.train_epoch(self._loader())
+        trainer.state.examples_seen = 12
         expected = {k: v.detach().clone() for k, v in model.state_dict().items()}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "latest.pt"
-            save_checkpoint(path, model, trainer.optimizer, trainer.scheduler,
-                            trainer.state.step, self.training_config)
+            save_checkpoint(
+                path, model, trainer.optimizer, trainer.scheduler,
+                trainer.state.step, self.training_config, scaler=trainer.scaler,
+                training_state={"examples_seen": trainer.state.examples_seen},
+            )
             restored = ALVISTransformerLM(self.model_config)
             restored_trainer = Trainer(restored, self.training_config, device="cpu")
-            metadata = load_checkpoint(path, restored, restored_trainer.optimizer,
-                                       restored_trainer.scheduler, restore_rng=False)
+            metadata = load_checkpoint(
+                path, restored, restored_trainer.optimizer, restored_trainer.scheduler,
+                restore_rng=False, scaler=restored_trainer.scaler,
+            )
             self.assertEqual(metadata["step"], trainer.state.step)
+            self.assertEqual(metadata["training_state"]["examples_seen"], 12)
             for key, value in restored.state_dict().items():
                 self.assertTrue(torch.equal(value, expected[key]))
 

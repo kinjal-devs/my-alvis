@@ -48,19 +48,33 @@ def build_scheduler(optimizer, config: TrainingConfig):
 
 
 class Trainer:
-    """Small, explicit trainer; expects batches from collate_language_modeling."""
+    """Trainer with accumulation, clipping, AMP, evaluation, and resume state."""
+
     def __init__(self, model, config: TrainingConfig, device=None, optimizer=None, scheduler=None):
         self.model = model
         self.config = config
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+        if config.precision == "fp16" and self.device.type != "cuda":
+            raise ValueError("fp16 mixed precision requires a CUDA device; use bf16 or fp32 on CPU.")
+        if config.precision == "bf16" and self.device.type not in {"cuda", "cpu"}:
+            raise ValueError("bf16 mixed precision is supported only on CPU or CUDA.")
         self.model.to(self.device)
         self.optimizer = optimizer or build_optimizer(model, config)
         self.scheduler = scheduler or build_scheduler(self.optimizer, config)
+        self.scaler = torch.cuda.amp.GradScaler(enabled=(self.device.type == "cuda" and config.precision == "fp16"))
         self.state = TrainingState()
+        self._autocast_dtype = {"fp32": None, "bf16": torch.bfloat16, "fp16": torch.float16}[config.precision]
         random.seed(config.seed)
         torch.manual_seed(config.seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(config.seed)
+
+    def _autocast(self):
+        return torch.autocast(
+            device_type=self.device.type,
+            dtype=self._autocast_dtype or torch.float32,
+            enabled=self._autocast_dtype is not None,
+        )
 
     def _batch(self, batch):
         if not isinstance(batch, dict) or "input_ids" not in batch:
@@ -74,16 +88,17 @@ class Trainer:
         self.optimizer.zero_grad(set_to_none=True)
         for batch in dataloader:
             batch = self._batch(batch)
-            output = self.model(**batch)
-            loss = output.get("loss")
+            with self._autocast():
+                output = self.model(**batch)
+                loss = output.get("loss")
             if loss is None or not torch.isfinite(loss):
                 raise FloatingPointError("Training produced a missing or non-finite loss.")
-            (loss / self.config.gradient_accumulation_steps).backward()
+            self.scaler.scale(loss / self.config.gradient_accumulation_steps).backward()
             pending += 1
             batches += 1
             mask = batch.get("attention_mask")
             total_tokens += int(mask.sum().item()) if mask is not None else int(batch["input_ids"].numel())
-            total_loss += float(loss.detach().item())
+            total_loss += float(loss.detach().float().item())
             if pending == self.config.gradient_accumulation_steps:
                 self._optimizer_step()
                 pending = 0
@@ -101,8 +116,10 @@ class Trainer:
                 "perplexity": math.exp(min(20.0, mean_loss))}
 
     def _optimizer_step(self):
+        self.scaler.unscale_(self.optimizer)
         torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.max_grad_norm)
-        self.optimizer.step()
+        self.scaler.step(self.optimizer)
+        self.scaler.update()
         self.optimizer.zero_grad(set_to_none=True)
         self.scheduler.step()
         self.state.step += 1
@@ -115,11 +132,12 @@ class Trainer:
         try:
             for batch in dataloader:
                 batch = self._batch(batch)
-                output = self.model(**batch)
-                loss = output.get("loss")
+                with self._autocast():
+                    output = self.model(**batch)
+                    loss = output.get("loss")
                 if loss is None or not torch.isfinite(loss):
                     raise FloatingPointError("Evaluation produced a missing or non-finite loss.")
-                total_loss += float(loss.item())
+                total_loss += float(loss.float().item())
                 batches += 1
                 mask = batch.get("attention_mask")
                 tokens += int(mask[:, 1:].sum().item()) if mask is not None else int(batch["input_ids"].numel())
