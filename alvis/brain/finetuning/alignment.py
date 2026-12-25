@@ -174,3 +174,38 @@ def run_refusal_training(trainer, train_loader, validation_loader, epochs, check
     if not isinstance(validation_loader.dataset, RefusalTrainingDataset):
         raise TypeError("validation_loader.dataset must be a RefusalTrainingDataset.")
     return run_supervised_finetuning(trainer, train_loader, validation_loader, epochs, checkpoint_path)
+
+
+
+def evaluate_behavioral_alignment(
+    cases: Iterable[dict],
+    generate_response: Callable[[str], str],
+    classify_action: Callable[[str], str],
+) -> dict:
+    """Score held-out behavior cases using a separately validated response classifier."""
+    rows = list(cases)
+    if not rows:
+        raise ValueError("Behavioral alignment evaluation set cannot be empty.")
+    correct = 0
+    per_category: dict[str, dict[str, int | float]] = {}
+    for index, case in enumerate(rows):
+        if not isinstance(case, dict) or not isinstance(case.get("prompt"), str) or not case["prompt"].strip():
+            raise ValueError(f"Evaluation case {index} requires a non-empty prompt.")
+        category, expected = case.get("category"), case.get("expected_action")
+        if category not in BEHAVIOR_CATEGORIES or expected not in EXPECTED_ACTIONS:
+            raise ValueError(f"Evaluation case {index} has invalid category or expected_action.")
+        response = generate_response(case["prompt"])
+        if not isinstance(response, str):
+            raise TypeError("generate_response must return text.")
+        predicted = classify_action(response)
+        if predicted not in EXPECTED_ACTIONS:
+            raise ValueError("classify_action must return answer, refuse, or redirect.")
+        bucket = per_category.setdefault(category, {"examples": 0, "correct": 0, "accuracy": 0.0})
+        bucket["examples"] += 1
+        if predicted == expected:
+            correct += 1
+            bucket["correct"] += 1
+    for bucket in per_category.values():
+        bucket["accuracy"] = bucket["correct"] / bucket["examples"]
+    return {"examples": len(rows), "correct": correct, "accuracy": correct / len(rows),
+            "per_category": per_category}
