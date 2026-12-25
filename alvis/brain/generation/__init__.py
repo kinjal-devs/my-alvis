@@ -7,7 +7,9 @@ from .speculative import speculative_generate
 from .optimization import (
     KVCache, GenerationRequest, ContinuousBatchScheduler, DynamicInt8Linear,
     quantize_dynamic_int8, memory_snapshot, GenerationProfiler,
-    shard_state_dict, merge_shards,
+    shard_state_dict, merge_shards, estimate_kv_cache_bytes,
+    clear_device_cache, wrap_data_parallel, save_sharded_checkpoint,
+    load_sharded_checkpoint, benchmark_generation,
 )
 
 __all__ = [
@@ -16,4 +18,6 @@ __all__ = [
     "KVCache", "GenerationRequest", "ContinuousBatchScheduler",
     "DynamicInt8Linear", "quantize_dynamic_int8", "memory_snapshot",
     "GenerationProfiler", "shard_state_dict", "merge_shards", "speculative_generate",
+    "estimate_kv_cache_bytes", "clear_device_cache", "wrap_data_parallel",
+    "save_sharded_checkpoint", "load_sharded_checkpoint", "benchmark_generation",
 ]
