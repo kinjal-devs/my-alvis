@@ -398,3 +398,75 @@ def benchmark_generation(model: nn.Module, input_ids: torch.Tensor, *,
     if device.type == "cuda":
         result["peak_cuda_memory_bytes"] = int(torch.cuda.max_memory_allocated(device))
     return result
+
+
+class PipelineShardedModel(nn.Module):
+    """Inference wrapper placing contiguous Transformer blocks across devices.
+
+    This is sequential layer-wise model parallelism: activations move between
+    devices at layer boundaries. It does not overlap microbatches or implement
+    tensor parallelism. Logits are returned to the input device for compatibility
+    with the generation API.
+    """
+    supports_kv_cache = False
+
+    def __init__(self, model: nn.Module, devices: list[str | torch.device]) -> None:
+        import copy
+        super().__init__()
+        if not hasattr(model, "embedding") or not hasattr(model, "blocks") or not hasattr(model, "output_head"):
+            raise TypeError("model must be an ALVISTransformerLM-compatible Transformer.")
+        if len(devices) < 2:
+            raise ValueError("at least two devices are required for layer-wise sharding.")
+        self.config = model.config
+        self.devices = [torch.device(device) for device in devices]
+        self.embedding = copy.deepcopy(model.embedding).to(self.devices[0])
+        self.blocks = nn.ModuleList()
+        for index, block in enumerate(model.blocks):
+            device_index = min(index * len(self.devices) // max(1, len(model.blocks)), len(self.devices) - 1)
+            self.blocks.append(copy.deepcopy(block).to(self.devices[device_index]))
+        self.final_norm = copy.deepcopy(model.final_norm).to(self.devices[-1])
+        self.output_head = copy.deepcopy(model.output_head)
+        if self.config.tie_word_embeddings:
+            # Keep an independent output copy because embedding and head may
+            # live on different devices.
+            tied = self.output_head.projection.weight.detach().clone().to(self.devices[-1])
+            self.output_head.projection.weight = nn.Parameter(tied)
+        self.output_head.to(self.devices[-1])
+        self.eval()
+
+    def forward(self, input_ids: torch.Tensor,
+                attention_mask: torch.Tensor | None = None,
+                labels: torch.Tensor | None = None,
+                position_ids: torch.Tensor | None = None):
+        if input_ids.ndim != 2:
+            raise ValueError("input_ids must have shape (batch, sequence).")
+        input_device = input_ids.device
+        first = self.devices[0]
+        ids = input_ids.to(first)
+        mask = None if attention_mask is None else attention_mask.to(first)
+        positions = None if position_ids is None else position_ids.to(first)
+        hidden = self.embedding(ids, mask, positions)
+        for block, device in zip(self.blocks, [
+            self.devices[min(i * len(self.devices) // max(1, len(self.blocks)), len(self.devices) - 1)]
+            for i in range(len(self.blocks))
+        ]):
+            hidden = hidden.to(device)
+            block_mask = None if attention_mask is None else attention_mask.to(device)
+            hidden = block(hidden, block_mask)
+        logits = self.output_head(self.final_norm(hidden)).to(input_device)
+        loss = None
+        if labels is not None:
+            targets = labels[:, 1:].to(input_device).long().clone()
+            if attention_mask is not None:
+                targets.masked_fill_(~attention_mask[:, 1:].to(input_device), -100)
+            loss = torch.nn.functional.cross_entropy(
+                logits[:, :-1, :].contiguous().view(-1, self.config.vocab_size),
+                targets.contiguous().view(-1), ignore_index=-100,
+            )
+        return {"logits": logits, "loss": loss}
+
+
+def shard_model_across_devices(model: nn.Module,
+                               devices: list[str | torch.device]) -> PipelineShardedModel:
+    """Create a layer-wise inference copy distributed across the supplied devices."""
+    return PipelineShardedModel(model, devices)
