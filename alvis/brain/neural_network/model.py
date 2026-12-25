@@ -58,6 +58,25 @@ class ALVISTransformerLM(nn.Module):
         """Compatibility access to the configured positional encoder."""
         return self.embedding.position_embeddings
 
+    def extend_context_window(self, new_max_seq_len: int) -> None:
+        """Extend a sinusoidal-position model's configured sequence limit.
+
+        Learned absolute embeddings are deliberately rejected: adding random,
+        untrained position rows would not constitute valid context extension.
+        This changes positional capacity, not the model's learned long-context
+        competence; extended lengths still require training and evaluation.
+        """
+        if isinstance(new_max_seq_len, bool) or not isinstance(new_max_seq_len, int):
+            raise TypeError("new_max_seq_len must be an integer.")
+        if new_max_seq_len <= self.config.max_seq_len:
+            raise ValueError("new_max_seq_len must exceed the current max_seq_len.")
+        if self.config.position_embedding_type != "sinusoidal":
+            raise ValueError(
+                "context extension requires sinusoidal positions; learned positions cannot be extrapolated."
+            )
+        self.position_embeddings.extend(new_max_seq_len)
+        self.config.max_seq_len = new_max_seq_len
+
     def _initialize_weights(self, module: nn.Module) -> None:
         if isinstance(module, nn.Linear):
             nn.init.normal_(module.weight, mean=0.0, std=self.config.initializer_range)
