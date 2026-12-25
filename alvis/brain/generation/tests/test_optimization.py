@@ -71,6 +71,16 @@ class QuantizationTests(unittest.TestCase):
         quantized = quantize_dynamic_int8(model)
         result = quantized(torch.randn(3, 4))
         self.assertEqual(tuple(result.shape), (3, 2))
+        self.assertTrue(model.training is False)
+
+    def test_quantization_does_not_change_source_device_or_mode(self):
+        model = nn.Linear(4, 2).train()
+        before = model.weight.detach().clone()
+        quantized = quantize_dynamic_int8(model)
+        self.assertTrue(model.training)
+        self.assertEqual(model.weight.device.type, "cpu")
+        self.assertTrue(torch.equal(model.weight, before))
+        self.assertIsNot(model, quantized)
 
 
 class ProfilingAndMemoryTests(unittest.TestCase):
