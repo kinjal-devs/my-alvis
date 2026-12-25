@@ -1,0 +1,5 @@
+# Optional pretrained Hugging Face backend dependencies.
+# Qwen3 requires a recent Transformers release with native Qwen3 support.
+transformers>=4.51.0
+accelerate>=1.0.0
+safetensors>=0.4.5

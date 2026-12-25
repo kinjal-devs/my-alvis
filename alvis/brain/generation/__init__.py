@@ -4,6 +4,7 @@ from .generator import generate, stream_generate
 from .paged_cache import PagedKVCache
 from .paged_generation import generate_paged
 from .runtime import load_model
+from .pretrained import PretrainedLLM, DEFAULT_PRETRAINED_MODEL
 from .sampling import apply_repetition_penalty, filter_logits, select_next_token
 from .speculative import speculative_generate
 from .quantization import Int4Linear, quantize_int4_weight_only
@@ -19,7 +20,7 @@ from .optimization import (
 )
 
 __all__ = [
-    "GenerationConfig", "generate", "stream_generate", "load_model", "PagedKVCache", "generate_paged",
+    "GenerationConfig", "generate", "stream_generate", "load_model", "PagedKVCache", "generate_paged", "PretrainedLLM", "DEFAULT_PRETRAINED_MODEL",
     "apply_repetition_penalty", "filter_logits", "select_next_token",
     "KVCache", "GenerationRequest", "ContinuousBatchScheduler",
     "DynamicInt8Linear", "quantize_dynamic_int8", "memory_snapshot",
