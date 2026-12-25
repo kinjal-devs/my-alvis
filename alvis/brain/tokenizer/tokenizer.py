@@ -5,7 +5,7 @@ from pathlib import Path
 from .bpe import Pair, train_bpe
 from .decoder import decode_ids
 from .encoder import encode_bytes
-from .normalization import normalize_text
+from .preprocessing import preprocess_corpus, preprocess_text
 from .serialization import _validate_merges, load_model, save_model
 from .special_tokens import BOS_ID, EOS_ID
 from .vocabulary import Vocabulary
@@ -35,9 +35,7 @@ class Tokenizer:
             raise ValueError("vocab_size must be at least 260 (4 special + 256 bytes).")
         if normalization not in ("none", "NFC", "NFKC"):
             raise ValueError("Unsupported normalization mode.")
-        normalized: list[bytes] = []
-        for text in texts:
-            normalized.append(normalize_text(text, normalization).encode("utf-8"))
+        normalized = [text.encode("utf-8") for text in preprocess_corpus(texts, normalization)]
         vocabulary = Vocabulary()
         merges = train_bpe(normalized, vocabulary, num_merges=vocab_size - 260, min_frequency=min_frequency)
         return cls(vocabulary, merges, normalization)
@@ -49,8 +47,8 @@ class Tokenizer:
     def encode(self, text: str, add_bos: bool = False, add_eos: bool = False) -> list[int]:
         if not isinstance(add_bos, bool) or not isinstance(add_eos, bool):
             raise TypeError("add_bos and add_eos must be booleans.")
-        normalized = normalize_text(text, self.normalization)
-        ids = encode_bytes(normalized.encode("utf-8"), self.merges)
+        prepared = preprocess_text(text, self.normalization)
+        ids = encode_bytes(prepared.encode("utf-8"), self.merges)
         if add_bos:
             ids.insert(0, BOS_ID)
         if add_eos:
