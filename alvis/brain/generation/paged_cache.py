@@ -37,6 +37,10 @@ class PagedKVCache:
         return len(self._free)
 
     def sequence_length(self, sequence_id: str, layer: int = 0) -> int:
+        if isinstance(layer, bool) or not isinstance(layer, int) or not 0 <= layer < self.num_layers:
+            raise IndexError("layer index is outside this cache.")
+        if not isinstance(sequence_id, str) or not sequence_id:
+            raise ValueError("sequence_id must be a non-empty string.")
         return self._lengths.get((layer, sequence_id), 0)
 
     def _ensure_page(self, layer: int, sequence_id: str, block_index: int) -> int:
@@ -54,15 +58,28 @@ class PagedKVCache:
         if keys.ndim != 4 or values.shape != keys.shape:
             raise ValueError("keys and values must share (batch, heads, seq, head_dim) shape.")
         batch, heads, steps, width = keys.shape
-        if batch != len(sequence_ids) or len(set(sequence_ids)) != len(sequence_ids):
-            raise ValueError("one unique sequence ID is required for each batch row.")
+        if not isinstance(sequence_ids, list) or batch != len(sequence_ids):
+            raise ValueError("one sequence ID is required for each batch row.")
+        if any(not isinstance(item, str) or not item for item in sequence_ids):
+            raise ValueError("sequence IDs must be non-empty strings.")
+        if len(set(sequence_ids)) != len(sequence_ids):
+            raise ValueError("sequence IDs must be unique within a batch.")
         if heads != self.num_heads or width != self.head_dim or steps == 0:
             raise ValueError("key/value shape is incompatible with cache configuration.")
         if keys.device != self.device or values.device != self.device or keys.dtype != self.dtype or values.dtype != self.dtype:
             raise ValueError("key/value device and dtype must match cache storage.")
+        # Check capacity before mutating page tables so an exhausted append is atomic.
+        required_blocks = 0
+        for sequence_id in sequence_ids:
+            cache_key = (layer, sequence_id)
+            start = self._lengths.get(cache_key, 0)
+            current_pages = len(self._tables.get(cache_key, []))
+            needed_pages = (start + steps + self.block_size - 1) // self.block_size
+            required_blocks += max(0, needed_pages - current_pages)
+        if required_blocks > len(self._free):
+            raise RuntimeError("paged KV cache capacity exhausted.")
+
         for row, sequence_id in enumerate(sequence_ids):
-            if not isinstance(sequence_id, str) or not sequence_id:
-                raise ValueError("sequence IDs must be non-empty strings.")
             cache_key = (layer, sequence_id)
             start = self._lengths.get(cache_key, 0)
             for offset in range(steps):
@@ -93,6 +110,10 @@ class PagedKVCache:
         return torch.cat(keys, dim=1).unsqueeze(0), torch.cat(values, dim=1).unsqueeze(0)
 
     def truncate(self, sequence_id: str, new_length: int, layer: int = 0) -> None:
+        if isinstance(layer, bool) or not isinstance(layer, int) or not 0 <= layer < self.num_layers:
+            raise IndexError("layer index is outside this cache.")
+        if not isinstance(sequence_id, str) or not sequence_id:
+            raise ValueError("sequence_id must be a non-empty string.")
         cache_key = (layer, sequence_id)
         if cache_key not in self._lengths:
             raise KeyError(sequence_id)
@@ -109,6 +130,10 @@ class PagedKVCache:
             self.release(sequence_id, layer)
 
     def release(self, sequence_id: str, layer: int | None = None) -> bool:
+        if not isinstance(sequence_id, str) or not sequence_id:
+            raise ValueError("sequence_id must be a non-empty string.")
+        if layer is not None and (isinstance(layer, bool) or not isinstance(layer, int) or not 0 <= layer < self.num_layers):
+            raise IndexError("layer index is outside this cache.")
         layers = range(self.num_layers) if layer is None else (layer,)
         released = False
         for layer_index in layers:
