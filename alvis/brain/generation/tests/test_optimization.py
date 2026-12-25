@@ -87,6 +87,8 @@ class ProfilingAndMemoryTests(unittest.TestCase):
         snapshot = memory_snapshot("cpu")
         self.assertEqual(snapshot["device"], "cpu")
         self.assertIn("allocated_bytes", snapshot)
+        self.assertIn("process_rss_bytes", snapshot)
+        self.assertGreaterEqual(snapshot["process_rss_bytes"], 0)
 
 
 class ShardingTests(unittest.TestCase):
