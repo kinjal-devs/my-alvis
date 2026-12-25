@@ -88,7 +88,7 @@ class BehavioralAlignmentDataset(Dataset):
 class RefusalTrainingDataset(BehavioralAlignmentDataset):
     """Dedicated refusal data with safe-answer controls to limit over-refusal."""
     def __init__(self, examples: Iterable[dict], tokenizer, max_length: int | None = None):
-        rows = list(examples)
+        rows = [dict(row) if isinstance(row, dict) else row for row in examples]
         if not rows:
             raise ValueError("Refusal training dataset cannot be empty.")
         for index, row in enumerate(rows):
