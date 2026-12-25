@@ -99,3 +99,43 @@ python -m unittest discover -s alvis/brain/neural_network/tests -v
 ~~~
 
 The neural-network workflow runs tokenizer and model tests on supported Python versions with CPU PyTorch.
+
+
+## Bidirectional encoder
+
+The package also provides a separately configurable bidirectional Transformer encoder. It complements, rather than replaces, the causal decoder described above.
+
+`ALVISEncoder` uses the same tokenizer vocabulary and reusable token/position embedding stack. Its multi-head self-attention is non-causal: each valid token can attend to valid tokens on both its left and right. Padding keys are masked, padded output positions are zeroed after each block, and every batch row must contain at least one valid token.
+
+The encoder is composed of pre-normalized residual attention and GELU feed-forward sublayers, a configurable stack depth, and final LayerNorm. It returns:
+
+- `last_hidden_state`: contextual token vectors shaped (batch, sequence, d_model).
+- `pooled_output`: masked-mean sequence vectors shaped (batch, d_model).
+- `attention_mask`: the boolean validity mask used by the encoder.
+
+### Encoder usage
+
+~~~python
+import torch
+from alvis.brain.neural_network import ALVISEncoder, EncoderConfig
+
+config = EncoderConfig(
+    vocab_size=32000, d_model=256, n_heads=8,
+    n_layers=6, d_ff=1024, max_seq_len=512,
+    pad_token_id=0,
+)
+encoder = ALVISEncoder(config)
+outputs = encoder(torch.tensor([[1, 25, 81, 2]]))
+token_vectors = outputs["last_hidden_state"]
+sequence_vector = outputs["pooled_output"]
+~~~
+
+The encoder has its own `EncoderConfig` and does not change decoder configuration or checkpoints. Its output is suitable for downstream representation tasks. Connecting it to a sequence-generating decoder requires a separately designed cross-attention decoder and training objective; that integration is not implied by adding this encoder.
+
+## Encoder tests
+
+Run the complete neural-network test suite from the repository root:
+
+~~~bash
+python -m unittest discover -s alvis/brain/neural_network/tests -v
+~~~
