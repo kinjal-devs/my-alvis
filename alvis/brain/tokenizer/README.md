@@ -8,7 +8,8 @@ A dependency-free, trainable byte-level BPE tokenizer for the ALVIS Brain.
 - Complete byte coverage: IDs 4-259 represent all 256 byte values. Any Unicode string can be encoded as UTF-8 without an unknown-byte fallback.
 - Byte Pair Encoding learns frequent adjacent byte-token pairs from a corpus.
 - Deterministic training: highest-frequency pair wins; ties are broken lexicographically.
-- Explicit normalization: none (default), NFC, or NFKC. Normalization is opt-in and stored in the model file.
+- Explicit preprocessing pipeline validates Unicode scalar text and applies the configured normalization (none by default, NFC, or NFKC). It preserves whitespace, punctuation, and casing; normalization is stored in the model file.
+- Explicit OOV policy: byte-level text encoding never emits UNK because all 256 byte values are covered. Direct vocabulary lookups can either raise (default) or resolve to the reserved UNK ID.
 - Safe persistence: versioned JSON, vocabulary and merge validation, and atomic file replacement.
 - No runtime dependencies: Python standard library only.
 
@@ -38,7 +39,8 @@ A new Tokenizer() uses byte tokens only and can encode/decode without training. 
 
 - Tokenizer() constructs the lossless base byte tokenizer.
 - Tokenizer.train(texts, vocab_size=1000, min_frequency=2, normalization="none") learns BPE merges.
-- encode(text, add_bos=False, add_eos=False) returns integer token IDs.
+- encode(text, add_bos=False, add_eos=False) runs the shared preprocessing pipeline and returns integer token IDs.
+- resolve_token_id(token, vocabulary, unknown_policy='error') resolves a byte-token lookup; choose `unknown_policy='unk'` to receive UNK_ID for an out-of-vocabulary piece.
 - decode(token_ids, skip_special_tokens=True) reconstructs text.
 - save(path) and Tokenizer.load(path) persist and restore a complete tokenizer.
 - vocab_size returns the actual number of IDs, including reserved special-token slots.
@@ -70,7 +72,7 @@ From the repository root:
 
     python -m unittest discover -s alvis/brain/tokenizer/tests -v
 
-The suite covers BPE learning and determinism, all-byte coverage, Unicode round trips, special-token behavior, normalization persistence, invalid inputs, and corrupted model files.
+The suite covers BPE learning and determinism, all-byte coverage, Unicode round trips, special-token behavior, preprocessing preservation and validation, explicit OOV fallback, normalization persistence, invalid inputs, and corrupted model files.
 
 ## Current limitations and next design gates
 
