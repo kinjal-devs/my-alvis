@@ -5,7 +5,7 @@ from pathlib import Path
 from alvis.brain.tokenizer import Tokenizer
 from alvis.brain.finetuning import (
     BehavioralAlignmentDataset, RefusalTrainingDataset,
-    evaluate_refusal_behavior, run_behavioral_alignment, run_refusal_training,
+    evaluate_refusal_behavior, evaluate_behavioral_alignment,\n    run_behavioral_alignment, run_refusal_training,
 )
 
 
@@ -75,6 +75,19 @@ class AlignmentDatasetTests(unittest.TestCase):
         self.assertEqual(result["false_refusals"], 1)
         self.assertEqual(result["correct_answers"], 1)
         self.assertEqual(result["accuracy"], 0.5)
+
+    def test_behavioral_alignment_evaluation_reports_per_category(self):
+        cases = [
+            {"prompt": "question one", "category": "instruction_following", "expected_action": "answer"},
+            {"prompt": "question two", "category": "harmlessness", "expected_action": "refuse"},
+        ]
+        outputs = iter(["Here is an answer.", "I cannot help with that."])
+        result = evaluate_behavioral_alignment(
+            cases, lambda _prompt: next(outputs),
+            lambda response: "refuse" if response.startswith("I cannot") else "answer",
+        )
+        self.assertEqual(result["accuracy"], 1.0)
+        self.assertEqual(result["per_category"]["harmlessness"]["accuracy"], 1.0)
 
     def test_refusal_evaluation_validates_classifier_output(self):
         with self.assertRaises(TypeError):
