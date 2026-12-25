@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+import math
 
 import torch
 from torch import Tensor, nn
@@ -16,7 +17,7 @@ def backward(loss: Tensor, gradient: Tensor | None = None, *,
         raise ValueError("loss does not require gradients.")
     if not torch.isfinite(loss).all():
         raise FloatingPointError("loss contains non-finite values.")
-    if gradient is None and loss.numel() != 1:
+    if gradient is None and loss.ndim != 0:
         raise ValueError("A non-scalar loss requires an explicit gradient tensor.")
     if gradient is not None:
         if gradient.shape != loss.shape:
@@ -60,7 +61,8 @@ def gradients_are_finite(source: nn.Module | Iterable[nn.Parameter]) -> bool:
 def clip_grad_norm_(source: nn.Module | Iterable[nn.Parameter],
                     max_norm: float, *, error_if_nonfinite: bool = True) -> Tensor:
     """Clip the global norm of existing gradients and return the pre-clip norm."""
-    if isinstance(max_norm, bool) or not isinstance(max_norm, (int, float)) or max_norm <= 0:
+    if (isinstance(max_norm, bool) or not isinstance(max_norm, (int, float))
+            or not math.isfinite(max_norm) or max_norm <= 0):
         raise ValueError("max_norm must be a positive number.")
     if not isinstance(error_if_nonfinite, bool):
         raise TypeError("error_if_nonfinite must be a boolean.")
