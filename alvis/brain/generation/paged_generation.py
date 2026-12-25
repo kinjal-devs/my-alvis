@@ -100,5 +100,8 @@ def generate_paged(
                 cache.append(layer, [sequence_id], key[..., -1:, :], value[..., -1:, :])
             next_logits = output["logits"][:, -1, :]
         return tokens
+    except BaseException:
+        cache.release(sequence_id)
+        raise
     finally:
         model.train(was_training)
