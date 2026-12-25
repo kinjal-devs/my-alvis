@@ -29,18 +29,18 @@ class PagedKVCache:
             device=self.device, dtype=dtype,
         )
         self._free = list(range(max_blocks - 1, -1, -1))
-        self._tables: dict[str, list[int]] = {}
-        self._lengths: dict[str, int] = {}
+        self._tables: dict[tuple[int, str], list[int]] = {}
+        self._lengths: dict[tuple[int, str], int] = {}
 
     @property
     def free_blocks(self) -> int:
         return len(self._free)
 
-    def sequence_length(self, sequence_id: str) -> int:
-        return self._lengths.get(sequence_id, 0)
+    def sequence_length(self, sequence_id: str, layer: int = 0) -> int:
+        return self._lengths.get((layer, sequence_id), 0)
 
-    def _ensure_page(self, sequence_id: str, block_index: int) -> int:
-        table = self._tables.setdefault(sequence_id, [])
+    def _ensure_page(self, layer: int, sequence_id: str, block_index: int) -> int:
+        table = self._tables.setdefault((layer, sequence_id), [])
         while len(table) <= block_index:
             if not self._free:
                 raise RuntimeError("paged KV cache capacity exhausted.")
@@ -63,22 +63,24 @@ class PagedKVCache:
         for row, sequence_id in enumerate(sequence_ids):
             if not isinstance(sequence_id, str) or not sequence_id:
                 raise ValueError("sequence IDs must be non-empty strings.")
-            start = self._lengths.get(sequence_id, 0)
+            cache_key = (layer, sequence_id)
+            start = self._lengths.get(cache_key, 0)
             for offset in range(steps):
                 absolute = start + offset
-                page = self._ensure_page(sequence_id, absolute // self.block_size)
+                page = self._ensure_page(layer, sequence_id, absolute // self.block_size)
                 slot = absolute % self.block_size
                 self._storage[layer, page, 0, :, slot, :].copy_(keys[row, :, offset, :])
                 self._storage[layer, page, 1, :, slot, :].copy_(values[row, :, offset, :])
-            self._lengths[sequence_id] = start + steps
+            self._lengths[cache_key] = start + steps
 
     def get(self, layer: int, sequence_id: str) -> tuple[torch.Tensor, torch.Tensor] | None:
         if isinstance(layer, bool) or not isinstance(layer, int) or not 0 <= layer < self.num_layers:
             raise IndexError("layer index is outside this cache.")
-        length = self._lengths.get(sequence_id, 0)
+        cache_key = (layer, sequence_id)
+        length = self._lengths.get(cache_key, 0)
         if length == 0:
             return None
-        pages = self._tables[sequence_id]
+        pages = self._tables[cache_key]
         keys, values = [], []
         remaining = length
         for page in pages:
@@ -90,27 +92,32 @@ class PagedKVCache:
                 break
         return torch.cat(keys, dim=1).unsqueeze(0), torch.cat(values, dim=1).unsqueeze(0)
 
-    def truncate(self, sequence_id: str, new_length: int) -> None:
-        if sequence_id not in self._lengths:
+    def truncate(self, sequence_id: str, new_length: int, layer: int = 0) -> None:
+        cache_key = (layer, sequence_id)
+        if cache_key not in self._lengths:
             raise KeyError(sequence_id)
-        current = self._lengths[sequence_id]
+        current = self._lengths[cache_key]
         if isinstance(new_length, bool) or not isinstance(new_length, int) or not 0 <= new_length <= current:
             raise ValueError("new_length must be between zero and the current sequence length.")
         keep_pages = (new_length + self.block_size - 1) // self.block_size
-        table = self._tables[sequence_id]
+        table = self._tables[cache_key]
         released = table[keep_pages:]
         self._free.extend(released)
         del table[keep_pages:]
-        self._lengths[sequence_id] = new_length
+        self._lengths[cache_key] = new_length
         if new_length == 0:
-            self.release(sequence_id)
+            self.release(sequence_id, layer)
 
-    def release(self, sequence_id: str) -> bool:
-        if sequence_id not in self._lengths:
-            return False
-        self._free.extend(self._tables.pop(sequence_id, []))
-        del self._lengths[sequence_id]
-        return True
+    def release(self, sequence_id: str, layer: int | None = None) -> bool:
+        layers = range(self.num_layers) if layer is None else (layer,)
+        released = False
+        for layer_index in layers:
+            cache_key = (layer_index, sequence_id)
+            if cache_key in self._lengths:
+                self._free.extend(self._tables.pop(cache_key, []))
+                del self._lengths[cache_key]
+                released = True
+        return released
 
     def clear(self) -> None:
         self._free = list(range(self.max_blocks - 1, -1, -1))
