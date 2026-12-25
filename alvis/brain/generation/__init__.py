@@ -4,6 +4,8 @@ from .generator import generate, stream_generate
 from .runtime import load_model
 from .sampling import apply_repetition_penalty, filter_logits, select_next_token
 from .speculative import speculative_generate
+from .quantization import Int4Linear, quantize_int4_weight_only
+from .parallel import create_parallel_inference_model
 from .continuous import ContinuousGenerationRequest, generate_continuous_batch
 from .optimization import (
     KVCache, GenerationRequest, ContinuousBatchScheduler, DynamicInt8Linear,
@@ -23,4 +25,5 @@ __all__ = [
     "estimate_kv_cache_bytes", "clear_device_cache", "wrap_data_parallel",
     "save_sharded_checkpoint", "load_sharded_checkpoint", "benchmark_generation",
     "PipelineShardedModel", "shard_model_across_devices",
+    "Int4Linear", "quantize_int4_weight_only", "create_parallel_inference_model",
 ]
