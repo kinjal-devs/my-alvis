@@ -202,6 +202,30 @@ class ExtendedOptimizationTests(unittest.TestCase):
             actual = sharded(tokens)["logits"]
         self.assertTrue(torch.allclose(expected, actual, atol=1e-6, rtol=1e-5))
 
+    def test_parallel_inference_factory_pipeline_strategy(self):
+        from alvis.brain.generation import create_parallel_inference_model
+        from alvis.brain.neural_network import ALVISTransformerLM, TransformerConfig
+        model = ALVISTransformerLM(TransformerConfig(
+            vocab_size=16, d_model=8, n_heads=2, n_layers=2,
+            d_ff=16, max_seq_len=8, dropout=0.0,
+        )).eval()
+        parallel = create_parallel_inference_model(model, ["cpu", "cpu"], strategy="pipeline")
+        tokens = torch.tensor([[1, 3, 4]])
+        with torch.inference_mode():
+            expected = model(tokens)["logits"]
+            actual = parallel(tokens)["logits"]
+        self.assertTrue(torch.allclose(expected, actual, atol=1e-6, rtol=1e-5))
+
+    def test_parallel_inference_factory_rejects_invalid_strategy_and_devices(self):
+        from alvis.brain.generation import create_parallel_inference_model
+        model = nn.Linear(2, 2)
+        with self.assertRaises(ValueError):
+            create_parallel_inference_model(model, ["cpu"], strategy="pipeline")
+        with self.assertRaises(ValueError):
+            create_parallel_inference_model(model, ["cpu", "cpu"], strategy="unknown")
+        with self.assertRaises(TypeError):
+            create_parallel_inference_model(model, ["cuda:0", "cuda:1"], strategy="data")
+
     def test_benchmark_reports_real_metrics(self):
         from alvis.brain.neural_network import ALVISTransformerLM, TransformerConfig
         model = ALVISTransformerLM(TransformerConfig(
