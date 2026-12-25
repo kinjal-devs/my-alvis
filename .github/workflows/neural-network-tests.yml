@@ -53,3 +53,5 @@ jobs:
         run: python -m unittest discover -s alvis/brain/finetuning/tests -v
       - name: Test text generation
         run: python -m unittest discover -s alvis/brain/generation/tests -v
+      - name: Test generation optimization
+        run: python -m unittest alvis.brain.generation.tests.test_optimization -v

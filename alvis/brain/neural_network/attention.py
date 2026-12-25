@@ -62,24 +62,38 @@ class CausalSelfAttention(nn.Module):
         return torch.matmul(weights, value)
 
     def forward(self, hidden_states: torch.Tensor,
-                attention_mask: torch.Tensor | None = None) -> torch.Tensor:
+                attention_mask: torch.Tensor | None = None,
+                past_key_value: tuple[torch.Tensor, torch.Tensor] | None = None,
+                use_cache: bool = False):
         if hidden_states.ndim != 3 or hidden_states.shape[-1] != self.d_model:
             raise ValueError("hidden_states must have shape (batch, sequence, d_model).")
         if not hidden_states.is_floating_point():
             raise TypeError("hidden_states must have a floating-point dtype.")
 
         batch_size, sequence_length, _ = hidden_states.shape
+        past_length = 0
+        if past_key_value is not None:
+            past_key, past_value = past_key_value
+            if past_key.ndim != 4 or past_value.shape != past_key.shape:
+                raise ValueError("past key/value must have matching four-dimensional shapes.")
+            if past_key.shape[:2] != (batch_size, self.n_heads) or past_key.shape[-1] != self.head_dim:
+                raise ValueError("past key/value shape is incompatible with this attention layer.")
+            if past_key.device != hidden_states.device or past_key.dtype != hidden_states.dtype:
+                raise ValueError("past key/value device and dtype must match hidden states.")
+            past_length = past_key.shape[-2]
+        total_length = past_length + sequence_length
         if batch_size == 0 or sequence_length == 0:
             raise ValueError("hidden_states must have non-empty batch and sequence dimensions.")
 
         query_is_valid = None
         if attention_mask is not None:
-            if attention_mask.shape != (batch_size, sequence_length):
-                raise ValueError("attention_mask must have shape (batch, sequence).")
+            if attention_mask.shape != (batch_size, total_length):
+                raise ValueError("attention_mask must cover (batch, past_length + sequence_length).")
             if attention_mask.dtype != torch.bool:
                 raise TypeError("attention_mask must be boolean (True means a real token).")
-            query_is_valid = attention_mask.to(device=hidden_states.device)
-            if torch.any(~query_is_valid.any(dim=1)):
+            key_is_valid = attention_mask.to(device=hidden_states.device)
+            query_is_valid = key_is_valid[:, -sequence_length:]
+            if torch.any(~key_is_valid.any(dim=1)):
                 raise ValueError("Each batch row must contain at least one unmasked token.")
 
         qkv = self.qkv(hidden_states).reshape(
@@ -87,20 +101,24 @@ class CausalSelfAttention(nn.Module):
         )
         query, key, value = qkv.unbind(dim=2)
         query, key, value = (tensor.transpose(1, 2) for tensor in (query, key, value))
+        if past_key_value is not None:
+            key = torch.cat((past_key, key), dim=-2)
+            value = torch.cat((past_value, value), dim=-2)
+        present = (key, value) if use_cache else None
 
-        positions = torch.arange(sequence_length, device=hidden_states.device)
-        causal_allowed = positions[None, :] <= positions[:, None]
+        query_positions = past_length + torch.arange(sequence_length, device=hidden_states.device)
+        key_positions = torch.arange(total_length, device=hidden_states.device)
+        causal_allowed = key_positions[None, :] <= query_positions[:, None]
         if self.sliding_window_size is not None:
-            distance = positions[:, None] - positions[None, :]
+            distance = query_positions[:, None] - key_positions[None, :]
             causal_allowed = causal_allowed & (distance < self.sliding_window_size)
         allowed = causal_allowed[None, None, :, :]
 
         if query_is_valid is not None:
-            allowed = allowed & query_is_valid[:, None, None, :]
+            allowed = allowed & key_is_valid[:, None, None, :]
             # Padded queries get a harmless self-only row, then are zeroed below.
             padding_queries = ~query_is_valid
-            diagonal = torch.eye(sequence_length, dtype=torch.bool,
-                                 device=hidden_states.device)[None, None, :, :]
+            diagonal = (key_positions[None, :] == query_positions[:, None])[None, None, :, :]
             allowed = allowed | (padding_queries[:, None, :, None] & diagonal)
 
         attended = self._attention(query, key, value, allowed)
@@ -110,4 +128,4 @@ class CausalSelfAttention(nn.Module):
         output = self.residual_dropout(self.output_projection(attended))
         if query_is_valid is not None:
             output = output * query_is_valid.unsqueeze(-1).to(output.dtype)
-        return output
+        return (output, present) if use_cache else output
