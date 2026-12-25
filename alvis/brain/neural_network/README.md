@@ -139,3 +139,48 @@ Run the complete neural-network test suite from the repository root:
 ~~~bash
 python -m unittest discover -s alvis/brain/neural_network/tests -v
 ~~~
+
+
+## Neural-network core primitives
+
+The package exposes a small set of reusable, differentiable primitives in addition to the Transformer architecture above.
+
+- **Tensor operations** — `matmul` wraps batched/vector matrix multiplication with explicit floating-point, shape, device, and dtype checks. `activation` provides GELU, ReLU, SiLU/Swish, and tanh. `softmax` uses float32 accumulation for float16/bfloat16 inputs, supports masked negative-infinity entries, and rejects invalid reduction slices.
+- **Attention computation** — `CausalSelfAttention` performs fused Q/K/V projections and scaled dot-product attention, using PyTorch SDPA when available and a stable fallback otherwise. The encoder has its separate bidirectional attention implementation.
+- **Normalization** — `make_layer_norm` provides LayerNorm; `RMSNorm` and `make_rms_norm` provide RMS normalization over the final hidden dimension. Low-precision RMSNorm statistics are accumulated in float32.
+- **Autograd / gradients** — `backward`, `zero_grad`, `gradients_are_finite`, and `clip_grad_norm_` provide validated training helpers. **The gradient engine is PyTorch Autograd**, not a separately reimplemented engine: tensor operations and model layers retain native graph tracking and reverse-mode differentiation.
+- **Parameter management** — `named_parameters`, `parameter_count`, `trainable_parameters`, `freeze`, and `unfreeze` inspect and control model parameters. Tied/shared parameters are counted once.
+- **Weight serialization** — `save_weights` and `load_weights` save only a model state dictionary plus restricted metadata. Writes are atomic, the format is versioned, and loading uses PyTorch's `weights_only=True` restricted unpickler. Optimizer/scheduler/RNG training checkpoints remain the responsibility of the Training subsystem.
+
+### Core API example
+
+~~~python
+import torch
+from alvis.brain.neural_network import (
+    RMSNorm, activation, backward, clip_grad_norm_, matmul,
+    parameter_count, save_weights, softmax, zero_grad,
+)
+
+left = torch.randn(2, 4, requires_grad=True)
+right = torch.randn(4, 8, requires_grad=True)
+hidden = activation("gelu", matmul(left, right))
+probabilities = softmax(hidden, dim=-1)
+loss = probabilities.square().mean()
+backward(loss)
+
+model = RMSNorm(8)
+print("parameters:", parameter_count(model))
+clip_grad_norm_(model, max_norm=1.0)
+zero_grad(model)
+save_weights("model-weights.pt", model, metadata={"format": "example"})
+~~~
+
+### Core acceptance tests
+
+Run from the repository root:
+
+~~~bash
+python -m unittest discover -s alvis/brain/neural_network/tests -v
+~~~
+
+The core tests cover matrix multiplication, activation and softmax behavior, low-precision numerical handling, RMSNorm, autograd propagation and validation, gradient clipping/clearing, tied-parameter counting/freezing, and weight save/load round trips.
