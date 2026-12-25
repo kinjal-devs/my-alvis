@@ -140,7 +140,12 @@ class ALVISEncoder(nn.Module):
             self.embedding.token_embeddings.embedding.weight[config.pad_token_id].zero_()
 
     def _initialize_weights(self, module: nn.Module) -> None:
-        if isinstance(module, nn.Linear):
+        if isinstance(module, nn.MultiheadAttention):
+            if module.in_proj_weight is not None:
+                nn.init.normal_(module.in_proj_weight, mean=0.0, std=self.config.initializer_range)
+            if module.in_proj_bias is not None:
+                nn.init.zeros_(module.in_proj_bias)
+        elif isinstance(module, nn.Linear):
             nn.init.normal_(module.weight, mean=0.0, std=self.config.initializer_range)
             if module.bias is not None:
                 nn.init.zeros_(module.bias)
