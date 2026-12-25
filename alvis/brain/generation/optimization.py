@@ -134,8 +134,9 @@ class DynamicInt8Linear(nn.Module):
         super().__init__()
         if not isinstance(module, nn.Linear):
             raise TypeError("module must be nn.Linear.")
+        import copy
         self.linear = torch.ao.quantization.quantize_dynamic(
-            module.cpu().eval(), {nn.Linear}, dtype=torch.qint8
+            copy.deepcopy(module).cpu().eval(), {nn.Linear}, dtype=torch.qint8
         )
 
     def forward(self, inputs: torch.Tensor) -> torch.Tensor:
@@ -146,8 +147,9 @@ def quantize_dynamic_int8(module: nn.Module) -> nn.Module:
     """Return a CPU inference copy with supported Linear weights dynamically INT8-quantized."""
     if not isinstance(module, nn.Module):
         raise TypeError("module must be a torch.nn.Module.")
+    import copy
     return torch.ao.quantization.quantize_dynamic(
-        module.cpu().eval(), {nn.Linear}, dtype=torch.qint8
+        copy.deepcopy(module).cpu().eval(), {nn.Linear}, dtype=torch.qint8
     )
 
 
