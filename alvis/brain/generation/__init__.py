@@ -9,7 +9,8 @@ from .optimization import (
     quantize_dynamic_int8, memory_snapshot, GenerationProfiler,
     shard_state_dict, merge_shards, estimate_kv_cache_bytes,
     clear_device_cache, wrap_data_parallel, save_sharded_checkpoint,
-    load_sharded_checkpoint, benchmark_generation,
+    load_sharded_checkpoint, benchmark_generation, PipelineShardedModel,
+    shard_model_across_devices,
 )
 
 __all__ = [
@@ -20,4 +21,5 @@ __all__ = [
     "GenerationProfiler", "shard_state_dict", "merge_shards", "speculative_generate",
     "estimate_kv_cache_bytes", "clear_device_cache", "wrap_data_parallel",
     "save_sharded_checkpoint", "load_sharded_checkpoint", "benchmark_generation",
+    "PipelineShardedModel", "shard_model_across_devices",
 ]
