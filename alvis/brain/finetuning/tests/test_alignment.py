@@ -5,7 +5,8 @@ from pathlib import Path
 from alvis.brain.tokenizer import Tokenizer
 from alvis.brain.finetuning import (
     BehavioralAlignmentDataset, RefusalTrainingDataset,
-    evaluate_refusal_behavior, evaluate_behavioral_alignment,\n    run_behavioral_alignment, run_refusal_training,
+    evaluate_refusal_behavior, evaluate_behavioral_alignment,
+    run_behavioral_alignment, run_refusal_training,
 )
 
 
