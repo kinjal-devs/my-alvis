@@ -30,11 +30,14 @@ production-scale execution systems.
   other requests are decoding.
 - **Parallel inference:** optional PyTorch single-process multi-GPU
   DataParallel wrapper. This replicates the whole model on each device; it is
-  not tensor or pipeline parallelism.
+  not tensor parallelism. A layer-wise sequential multi-device inference
+  wrapper is also available; it moves activations between contiguous block
+  partitions but does not overlap microbatches.
 - **Model sharding:** tensor-aligned state-dict sharding, checkpoint
-  persistence, SHA-256 verification, and safe weights-only loading. This
-  prepares/stores shards but does not distribute individual layers or tensor
-  slices across devices.
+  persistence, SHA-256 verification, safe weights-only loading, and a
+  layer-wise inference wrapper that places contiguous Transformer blocks on
+  supplied devices. Tensor-slice sharding and concurrent pipeline scheduling
+  remain future work.
 - **Performance profiling:** stage timing, actual time-to-first-token,
   end-to-end latency, tokens/second, and CUDA peak allocated memory.
 
@@ -45,7 +48,7 @@ production-scale execution systems.
 - `memory_snapshot`, `clear_device_cache`
 - `GenerationProfiler`, `benchmark_generation`
 - `ContinuousBatchScheduler`, `GenerationRequest`
-- `wrap_data_parallel`
+- `wrap_data_parallel`, `PipelineShardedModel`, `shard_model_across_devices`
 - `shard_state_dict`, `merge_shards`
 - `save_sharded_checkpoint`, `load_sharded_checkpoint`
 - `speculative_generate`
