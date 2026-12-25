@@ -88,7 +88,7 @@ validation-based checkpoint selection. For held-out evaluation,
 `evaluate_refusal_behavior` accepts a generation adapter and an independently
 validated refusal classifier or human-review adapter. It reports refusal
 precision/recall, legitimate-answer rate, accuracy, and the confusion matrix.
-Keep evaluation prompts separate from training and validation data.
+Keep evaluation prompts separate from training and validation data.\n\nFor broader behavioral checks, `evaluate_behavioral_alignment` scores expected\nactions per behavior category using a caller-supplied response classifier.
 
 These are training and measurement mechanisms, not a pre-certified safety
 policy. Results depend on the quality, coverage, and balance of reviewed
