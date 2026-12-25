@@ -152,7 +152,9 @@ def quantize_dynamic_int8(module: nn.Module) -> nn.Module:
 
 
 def memory_snapshot(device: str | torch.device = "cpu") -> dict[str, int | str]:
-    """Return process-independent PyTorch allocator statistics for a device."""
+    """Return current process RSS and PyTorch CUDA allocator statistics when available."""
+    import os
+
     target = torch.device(device)
     result: dict[str, int | str] = {"device": str(target)}
     if target.type == "cuda" and torch.cuda.is_available():
@@ -160,9 +162,30 @@ def memory_snapshot(device: str | torch.device = "cpu") -> dict[str, int | str]:
             "allocated_bytes": int(torch.cuda.memory_allocated(target)),
             "reserved_bytes": int(torch.cuda.memory_reserved(target)),
             "peak_allocated_bytes": int(torch.cuda.max_memory_allocated(target)),
+            "process_rss_bytes": 0,
         })
-    else:
-        result.update({"allocated_bytes": 0, "reserved_bytes": 0, "peak_allocated_bytes": 0})
+        return result
+
+    rss = 0
+    # Linux provides current resident pages without an optional dependency.
+    try:
+        with open("/proc/self/statm", "r", encoding="ascii") as statm:
+            resident_pages = int(statm.read().split()[1])
+        rss = resident_pages * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError, IndexError, AttributeError):
+        # Portable fallback where resource is available (ru_maxrss is peak RSS).
+        try:
+            import resource
+            peak = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+            rss = peak if os.name == "nt" else peak * 1024
+        except (ImportError, OSError, ValueError):
+            rss = 0
+    result.update({
+        "allocated_bytes": 0,
+        "reserved_bytes": 0,
+        "peak_allocated_bytes": 0,
+        "process_rss_bytes": int(rss),
+    })
     return result
 
 
