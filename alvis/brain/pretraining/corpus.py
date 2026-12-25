@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import math
 from pathlib import Path
 import random
 import re
@@ -111,7 +112,7 @@ def mix_corpora(
     if any(not isinstance(item, CorpusDocument) for items in remaining.values() for item in items):
         raise TypeError("Each corpus must contain CorpusDocument values.")
     for name, weight in weights.items():
-        if isinstance(weight, bool) or not isinstance(weight, (int, float)) or weight <= 0:
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not math.isfinite(weight) or weight <= 0:
             raise ValueError(f"Weight for {name!r} must be positive.")
     rng = random.Random(seed)
     result = []
