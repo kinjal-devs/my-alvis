@@ -27,7 +27,9 @@ class TransformerBlock(nn.Module):
         self.feed_forward_residual = ResidualAdd()
 
     def forward(self, hidden_states: torch.Tensor,
-                attention_mask: torch.Tensor | None = None) -> torch.Tensor:
+                attention_mask: torch.Tensor | None = None,
+                past_key_value: tuple[torch.Tensor, torch.Tensor] | None = None,
+                use_cache: bool = False):
         if hidden_states.ndim != 3 or hidden_states.shape[-1] != self.d_model:
             raise ValueError("hidden_states must have shape (batch, sequence, d_model).")
         if hidden_states.shape[0] == 0 or hidden_states.shape[1] == 0:
@@ -35,11 +37,16 @@ class TransformerBlock(nn.Module):
         if not hidden_states.is_floating_point():
             raise TypeError("hidden_states must have a floating-point dtype.")
         if attention_mask is not None:
-            if attention_mask.shape != hidden_states.shape[:2]:
-                raise ValueError("attention_mask must have shape (batch, sequence).")
+            if attention_mask.shape != (hidden_states.shape[0], (past_key_value[0].shape[-2] if past_key_value is not None else 0) + hidden_states.shape[1]):
+                raise ValueError("attention_mask must cover past and current sequence positions.")
             if attention_mask.dtype != torch.bool:
                 raise TypeError("attention_mask must be boolean (True means a real token).")
-        attended = self.attention(self.attention_norm(hidden_states), attention_mask)
+        attention_result = self.attention(self.attention_norm(hidden_states), attention_mask, past_key_value, use_cache)
+        if use_cache:
+            attended, present = attention_result
+        else:
+            attended, present = attention_result, None
         hidden_states = self.attention_residual(hidden_states, attended)
         feed_forward = self.feed_forward(self.feed_forward_norm(hidden_states))
-        return self.feed_forward_residual(hidden_states, feed_forward)
+        output = self.feed_forward_residual(hidden_states, feed_forward)
+        return (output, present) if use_cache else output
