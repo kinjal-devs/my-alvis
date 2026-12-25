@@ -7,7 +7,7 @@ on:
       - "alvis/brain/neural_network/**"
       - "alvis/brain/training/**"
       - "alvis/brain/pretraining/**"
-      - "alvis/brain/pretraining/**"
+      - "alvis/brain/finetuning/**"
       - "alvis/brain/generation/**"
       - "alvis/brain/tokenizer/**"
       - ".github/workflows/neural-network-tests.yml"
@@ -15,6 +15,8 @@ on:
     paths:
       - "alvis/brain/neural_network/**"
       - "alvis/brain/training/**"
+      - "alvis/brain/pretraining/**"
+      - "alvis/brain/finetuning/**"
       - "alvis/brain/tokenizer/**"
       - ".github/workflows/neural-network-tests.yml"
   workflow_dispatch:
@@ -46,5 +48,7 @@ jobs:
         run: python -m unittest discover -s alvis/brain/training/tests -v
       - name: Test pretraining pipeline
         run: python -m unittest discover -s alvis/brain/pretraining/tests -v
+      - name: Test fine-tuning and alignment
+        run: python -m unittest discover -s alvis/brain/finetuning/tests -v
       - name: Test text generation
         run: python -m unittest discover -s alvis/brain/generation/tests -v
