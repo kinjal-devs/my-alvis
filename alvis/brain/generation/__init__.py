@@ -3,6 +3,7 @@ from .config import GenerationConfig
 from .generator import generate, stream_generate
 from .runtime import load_model
 from .sampling import apply_repetition_penalty, filter_logits, select_next_token
+from .speculative import speculative_generate
 from .optimization import (
     KVCache, GenerationRequest, ContinuousBatchScheduler, DynamicInt8Linear,
     quantize_dynamic_int8, memory_snapshot, GenerationProfiler,
@@ -14,5 +15,5 @@ __all__ = [
     "apply_repetition_penalty", "filter_logits", "select_next_token",
     "KVCache", "GenerationRequest", "ContinuousBatchScheduler",
     "DynamicInt8Linear", "quantize_dynamic_int8", "memory_snapshot",
-    "GenerationProfiler", "shard_state_dict", "merge_shards",
+    "GenerationProfiler", "shard_state_dict", "merge_shards", "speculative_generate",
 ]
