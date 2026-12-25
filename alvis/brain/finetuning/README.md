@@ -113,4 +113,5 @@ claiming that refusal behavior or behavioral alignment has been achieved.
 - [x] Chosen/rejected preference dataset and response-token masks.
 - [x] DPO objective, frozen reference model, training and evaluation metrics.
 - [x] Tests for formatting, masking, datasets, DPO gradients, and trainer.
-- [ ] Measured alignment/refusal performance on representative held-out sets.
+- [x] Dedicated behavioral-alignment and refusal-training datasets, entry points, and held-out refusal evaluation metrics implemented and unit-tested.
+- [ ] Measured alignment/refusal performance on representative held-out sets after training a real checkpoint.
