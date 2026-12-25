@@ -33,7 +33,8 @@ class ALVISTransformerLM(nn.Module):
         )
         self.blocks = nn.ModuleList([
             TransformerBlock(config.d_model, config.n_heads, config.d_ff,
-                             config.dropout, config.layer_norm_eps)
+                             config.dropout, config.layer_norm_eps,
+                             config.sliding_window_size)
             for _ in range(config.n_layers)
         ])
         self.final_norm = make_layer_norm(config.d_model, config.layer_norm_eps)
