@@ -46,12 +46,12 @@ production-scale execution systems.
 ## Public APIs
 
 - `KVCache`, `estimate_kv_cache_bytes`
-- `quantize_dynamic_int8`, `DynamicInt8Linear`
+- `quantize_dynamic_int8`, `DynamicInt8Linear`, `quantize_int4_weight_only`, `Int4Linear`
 - `memory_snapshot`, `clear_device_cache`
 - `GenerationProfiler`, `benchmark_generation`
 - `ContinuousBatchScheduler`, `GenerationRequest`
 - `ContinuousGenerationRequest`, `generate_continuous_batch`
-- `wrap_data_parallel`, `PipelineShardedModel`, `shard_model_across_devices`
+- `wrap_data_parallel`, `PipelineShardedModel`, `shard_model_across_devices`, `create_parallel_inference_model`
 - `shard_state_dict`, `merge_shards`
 - `save_sharded_checkpoint`, `load_sharded_checkpoint`
 - `speculative_generate`
