@@ -51,6 +51,27 @@ class PagedGenerationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             generate_paged(self.model, prompt, bad, GenerationConfig(max_new_tokens=1))
 
+    def test_paged_cache_truncate_release_and_page_reuse(self):
+        cache = self.make_cache(block_size=2, max_blocks=4)
+        keys = torch.arange(24, dtype=torch.float32).reshape(1, 4, 3, 2)
+        cache.append(0, ["first"], keys, keys + 1)
+        self.assertEqual(cache.sequence_length("first", 0), 3)
+        restored, restored_values = cache.get(0, "first")
+        self.assertTrue(torch.equal(restored, keys))
+        self.assertTrue(torch.equal(restored_values, keys + 1))
+        cache.truncate("first", 2, layer=0)
+        self.assertEqual(cache.sequence_length("first", 0), 2)
+        self.assertTrue(cache.release("first", layer=0))
+        self.assertEqual(cache.free_blocks, 4)
+
+    def test_paged_cache_capacity_failure_does_not_leak_pages(self):
+        cache = self.make_cache(block_size=2, max_blocks=1)
+        keys = torch.ones(1, 4, 3, 2)
+        with self.assertRaises(RuntimeError):
+            cache.append(0, ["too-large"], keys, keys)
+        self.assertEqual(cache.free_blocks, 1)
+        self.assertEqual(cache.sequence_length("too-large", 0), 0)
+
     def test_paged_generation_restores_training_mode(self):
         self.model.train()
         cache = self.make_cache(max_blocks=8)
