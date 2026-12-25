@@ -117,7 +117,10 @@ class NeuralNetworkCoreTests(unittest.TestCase):
         self.assertTrue(gradients_are_finite(model))
         norm = clip_grad_norm_(model, 0.1)
         self.assertTrue(torch.isfinite(norm))
-        self.assertLessEqual(float(norm), 0.1001)
+        self.assertAlmostEqual(float(norm), 8.0 ** 0.5, places=5)
+        clipped_norm = torch.sqrt(sum(parameter.grad.square().sum()
+                                       for parameter in model.parameters()))
+        self.assertLessEqual(float(clipped_norm), 0.1001)
         zero_grad(model)
         self.assertTrue(all(parameter.grad is None for parameter in model.parameters()))
 
