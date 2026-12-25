@@ -26,6 +26,8 @@ def generate_paged(
     integration/reference backend, not yet a zero-copy paged-attention kernel.
     """
     config = config or GenerationConfig()
+    if not isinstance(sequence_id, str) or not sequence_id:
+        raise ValueError("sequence_id must be a non-empty string.")
     if not getattr(model, "supports_kv_cache", False):
         raise TypeError("model must support incremental KV caching.")
     if not isinstance(input_ids, torch.Tensor) or input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] == 0:
@@ -50,8 +52,13 @@ def generate_paged(
     if cache.dtype != next(model.parameters()).dtype:
         raise ValueError("paged cache dtype must match model parameters.")
 
+    if config.max_new_tokens == 0:
+        return input_ids.clone()
     cache.release(sequence_id)
     tokens = input_ids.clone()
+    generator = None
+    if config.seed is not None:
+        generator = torch.Generator(device=input_ids.device).manual_seed(config.seed)
     was_training = model.training
     model.eval()
     try:
@@ -67,7 +74,7 @@ def generate_paged(
             )
             token = select_next_token(
                 adjusted, temperature=config.temperature, top_k=config.top_k,
-                top_p=config.top_p,
+                top_p=config.top_p, generator=generator,
             )
             tokens = torch.cat((tokens, token), dim=1)
             if config.eos_token_id is not None and int(token.item()) == config.eos_token_id:
