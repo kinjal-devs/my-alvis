@@ -83,6 +83,56 @@ class QuantizationTests(unittest.TestCase):
         self.assertIsNot(model, quantized)
 
 
+class Int4QuantizationTests(unittest.TestCase):
+    def test_int4_quantized_linear_preserves_shape_and_is_close(self):
+        from alvis.brain.generation.quantization import Int4Linear
+        torch.manual_seed(7)
+        layer = nn.Linear(7, 5)
+        quantized = Int4Linear(layer)
+        inputs = torch.randn(4, 7)
+        expected = layer(inputs)
+        actual = quantized(inputs)
+        self.assertEqual(actual.shape, expected.shape)
+        self.assertTrue(torch.isfinite(actual).all())
+        self.assertLess((expected - actual).abs().max().item(), 0.25)
+
+    def test_int4_pack_unpack_signed_values_and_odd_count(self):
+        from alvis.brain.generation.quantization import _pack_int4, _unpack_int4
+        values = torch.tensor([-8, -7, -1, 0, 1, 6, 7], dtype=torch.int8)
+        packed = _pack_int4(values)
+        restored = _unpack_int4(packed, values.numel())
+        self.assertTrue(torch.equal(restored, values))
+
+    def test_int4_recursive_quantization_is_independent_and_cpu(self):
+        from alvis.brain.generation.quantization import Int4Linear, quantize_int4_weight_only
+        model = nn.Sequential(nn.Linear(4, 8), nn.ReLU(), nn.Sequential(nn.Linear(8, 2))).train()
+        before = {name: value.detach().clone() for name, value in model.state_dict().items()}
+        quantized = quantize_int4_weight_only(model)
+        self.assertIsNot(model, quantized)
+        self.assertTrue(model.training)
+        self.assertIsInstance(quantized[0], Int4Linear)
+        self.assertIsInstance(quantized[2][0], Int4Linear)
+        self.assertFalse(quantized.training)
+        self.assertTrue(all(torch.equal(before[name], value) for name, value in model.state_dict().items()))
+        self.assertEqual(quantized(torch.randn(2, 4)).shape, (2, 2))
+
+    def test_int4_handles_biasless_and_zero_weight_layers(self):
+        from alvis.brain.generation.quantization import Int4Linear
+        layer = nn.Linear(3, 2, bias=False)
+        with torch.no_grad():
+            layer.weight.zero_()
+        quantized = Int4Linear(layer)
+        result = quantized(torch.ones(2, 3))
+        self.assertTrue(torch.equal(result, torch.zeros(2, 2)))
+
+    def test_int4_rejects_non_linear_and_non_module(self):
+        from alvis.brain.generation.quantization import Int4Linear, quantize_int4_weight_only
+        with self.assertRaises(TypeError):
+            Int4Linear(nn.ReLU())
+        with self.assertRaises(TypeError):
+            quantize_int4_weight_only(object())
+
+
 class ProfilingAndMemoryTests(unittest.TestCase):
     def test_profiler_records_stage(self):
         profiler = GenerationProfiler()
