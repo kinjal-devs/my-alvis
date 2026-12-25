@@ -14,11 +14,12 @@ This component manages **short-lived working context**: messages in the current 
 - Deterministic context-window selection with pinned-message retention, latest-message retention, priority/recency ranking, chronological output, and explicit omitted-message IDs.
 - Explicit overflow reporting; pinned/latest messages are not silently discarded and messages are never silently truncated.
 - Token counter protocol, a clearly approximate UTF-8 fallback, and an adapter for the project's Tokenizer.
+- Token-level flattening with per-message token spans, source offsets, contiguous model position IDs, and explicit newest-tail truncation.
 - Versioned JSON persistence with schema validation, file-size limits, and atomic replacement. No pickle or executable serialization.
 
 ## Quick start
 
-    from alvis.intelligence.context_management import ContextManager, tokenizer_counter, save_context
+    from alvis.intelligence.context_management import ContextManager, tokenizer_counter, save_context, encode_context_window
 
     # Use the exact tokenizer belonging to the model whenever available.
     counter = tokenizer_counter(model_tokenizer)
@@ -28,6 +29,7 @@ This component manages **short-lived working context**: messages in the current 
 
     window = context.build_window(token_budget=2048)
     model_input_messages = window.messages
+    token_sequence = encode_context_window(window, model_tokenizer, max_tokens=2048)
     if window.overflow:
         raise ValueError("Pinned/latest context exceeds the available model budget.")
 
@@ -55,7 +57,7 @@ Context files can contain private conversation text. Applications must choose st
 - No automatic summarization: semantic compression must not be faked with truncation.
 - No coreference resolution: referent interpretation belongs to Language Understanding and future reasoning improvements.
 - No long-term memory, user profiling, or cross-conversation retrieval; those belong to Memory Integration and Knowledge Retrieval.
-- No model-specific chat template; framing is currently a fixed allowance.
+- No model-specific chat template; framing is currently a fixed allowance. `encode_context_window` encodes message content only; the caller must apply the exact chat template and special-token policy used during training.
 - The default token estimator is approximate and must not be used as an exact context-window guarantee.
 - The manager is in-memory and single-process; persistence is explicit, not automatic.
 - Concurrent writers and distributed conversation sessions are not coordinated.
@@ -72,3 +74,6 @@ Context files can contain private conversation text. Applications must choose st
 - [x] Exact-tokenizer adapter and clearly approximate fallback.
 - [x] Safe, versioned JSON save/load with atomic writes and validation.
 - [x] Deterministic unit tests and Python 3.11–3.13 CI.
+- [x] Token-level sequence tracking, per-message spans, and explicit token-tail truncation.
+- [x] Configurable causal sliding-window attention in the decoder.
+- [x] Explicit sinusoidal context extension API; learned absolute positions correctly reject extrapolation.

@@ -17,7 +17,7 @@ class CausalSelfAttention(nn.Module):
     """
 
     def __init__(self, d_model: int, n_heads: int, dropout: float = 0.1,
-                 bias: bool = True) -> None:
+                 bias: bool = True, sliding_window_size: int | None = None) -> None:
         super().__init__()
         if isinstance(d_model, bool) or not isinstance(d_model, int) or d_model <= 0:
             raise ValueError("d_model must be a positive integer.")
@@ -29,10 +29,16 @@ class CausalSelfAttention(nn.Module):
             raise ValueError("dropout must be finite and in the range [0, 1).")
         if not isinstance(bias, bool):
             raise TypeError("bias must be a boolean.")
+        if sliding_window_size is not None and (
+            isinstance(sliding_window_size, bool) or not isinstance(sliding_window_size, int)
+            or sliding_window_size <= 0
+        ):
+            raise ValueError("sliding_window_size must be a positive integer or None.")
 
         self.d_model = d_model
         self.n_heads = n_heads
         self.head_dim = d_model // n_heads
+        self.sliding_window_size = sliding_window_size
         self.qkv = nn.Linear(d_model, 3 * d_model, bias=bias)
         self.output_projection = nn.Linear(d_model, d_model, bias=bias)
         self.attention_dropout = float(dropout)
@@ -84,6 +90,9 @@ class CausalSelfAttention(nn.Module):
 
         positions = torch.arange(sequence_length, device=hidden_states.device)
         causal_allowed = positions[None, :] <= positions[:, None]
+        if self.sliding_window_size is not None:
+            distance = positions[:, None] - positions[None, :]
+            causal_allowed = causal_allowed & (distance < self.sliding_window_size)
         allowed = causal_allowed[None, None, :, :]
 
         if query_is_valid is not None:

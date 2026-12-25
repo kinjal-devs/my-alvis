@@ -14,11 +14,13 @@ class TransformerBlock(nn.Module):
     """One pre-norm decoder block: causal attention, then position-wise MLP."""
 
     def __init__(self, d_model: int, n_heads: int, d_ff: int,
-                 dropout: float = 0.1, layer_norm_eps: float = 1e-5) -> None:
+                 dropout: float = 0.1, layer_norm_eps: float = 1e-5,
+                 sliding_window_size: int | None = None) -> None:
         super().__init__()
         self.d_model = d_model
         self.attention_norm = make_layer_norm(d_model, layer_norm_eps)
-        self.attention = CausalSelfAttention(d_model, n_heads, dropout)
+        self.attention = CausalSelfAttention(d_model, n_heads, dropout,
+                                             sliding_window_size=sliding_window_size)
         self.attention_residual = ResidualAdd()
         self.feed_forward_norm = make_layer_norm(d_model, layer_norm_eps)
         self.feed_forward = FeedForward(d_model, d_ff, dropout)

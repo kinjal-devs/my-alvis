@@ -1,12 +1,23 @@
-"""Absolute positional encoding strategies for ALVIS embeddings."""
+"""Absolute positional encoding strategies for ALVIS."""
 from __future__ import annotations
 import math
 import torch
 from torch import nn
 
 
+def _sinusoidal_table(length: int, d_model: int, *, device=None) -> torch.Tensor:
+    positions = torch.arange(length, dtype=torch.float32, device=device).unsqueeze(1)
+    dimensions = torch.arange(d_model, dtype=torch.float32, device=device).unsqueeze(0)
+    rates = torch.exp((2 * torch.floor(dimensions / 2) / d_model) * -math.log(10000.0))
+    angles = positions * rates
+    table = torch.empty(length, d_model, dtype=torch.float32, device=device)
+    table[:, 0::2] = torch.sin(angles[:, 0::2])
+    table[:, 1::2] = torch.cos(angles[:, 1::2])
+    return table.unsqueeze(0)
+
+
 class LearnedPositionalEncoding(nn.Module):
-    """Trainable absolute position embeddings."""
+    """Trainable absolute position embeddings; cannot extrapolate untrained rows."""
     def __init__(self, max_seq_len: int, d_model: int) -> None:
         super().__init__()
         if max_seq_len <= 0 or d_model <= 0:
@@ -37,20 +48,24 @@ class LearnedPositionalEncoding(nn.Module):
 
 
 class SinusoidalPositionalEncoding(nn.Module):
-    """Fixed sinusoidal positions stored as a non-trainable buffer."""
+    """Deterministic sinusoidal positions, safely extendable without new weights."""
     def __init__(self, max_seq_len: int, d_model: int) -> None:
         super().__init__()
         if max_seq_len <= 0 or d_model <= 0:
             raise ValueError("max_seq_len and d_model must be positive.")
         self.max_seq_len, self.d_model = max_seq_len, d_model
-        positions = torch.arange(max_seq_len, dtype=torch.float32).unsqueeze(1)
-        dimensions = torch.arange(d_model, dtype=torch.float32).unsqueeze(0)
-        rates = torch.exp((2 * torch.floor(dimensions / 2) / d_model) * -math.log(10000.0))
-        angles = positions * rates
-        table = torch.empty(max_seq_len, d_model, dtype=torch.float32)
-        table[:, 0::2] = torch.sin(angles[:, 0::2])
-        table[:, 1::2] = torch.cos(angles[:, 1::2])
-        self.register_buffer("position_table", table.unsqueeze(0), persistent=True)
+        self.register_buffer("position_table", _sinusoidal_table(max_seq_len, d_model), persistent=True)
+
+    def extend(self, new_max_seq_len: int) -> None:
+        """Extend the deterministic table; no learned parameters are fabricated."""
+        if isinstance(new_max_seq_len, bool) or not isinstance(new_max_seq_len, int):
+            raise TypeError("new_max_seq_len must be an integer.")
+        if new_max_seq_len <= self.max_seq_len:
+            raise ValueError("new_max_seq_len must exceed the current limit.")
+        self.position_table = _sinusoidal_table(
+            new_max_seq_len, self.d_model, device=self.position_table.device
+        )
+        self.max_seq_len = new_max_seq_len
 
     def forward(self, hidden_states: torch.Tensor, position_ids: torch.Tensor | None = None) -> torch.Tensor:
         if hidden_states.ndim != 3:
