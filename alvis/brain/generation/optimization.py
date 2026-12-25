@@ -277,7 +277,11 @@ def wrap_data_parallel(model: nn.Module, device_ids: list[int] | None = None) ->
         raise ValueError("device_ids must contain at least two unique CUDA device indices.")
     if any(i < 0 or i >= torch.cuda.device_count() for i in ids):
         raise ValueError("device_ids contains an unavailable CUDA device.")
-    return nn.DataParallel(model.to(torch.device("cuda", ids[0])), device_ids=ids)
+    wrapped = nn.DataParallel(model.to(torch.device("cuda", ids[0])), device_ids=ids)
+    # Preserve the small model metadata surface used by the generation API.
+    wrapped.config = model.config
+    wrapped.supports_kv_cache = False  # DataParallel cache gathering is not enabled.
+    return wrapped
 
 
 def save_sharded_checkpoint(state: dict[str, torch.Tensor], directory: str,
