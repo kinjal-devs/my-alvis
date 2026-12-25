@@ -79,14 +79,15 @@ def generate_continuous_batch(
                 rng = None
                 if seed is not None:
                     rng = torch.Generator(device=request.input_ids.device).manual_seed(seed)
+                if request.config.max_new_tokens == 0:
+                    results[request.request_id] = request.input_ids.clone()
+                    continue
                 active.append({
                     "request": request,
                     "tokens": request.input_ids.clone(),
                     "rng": rng,
                     "remaining": request.config.max_new_tokens,
-                    "done": request.config.max_new_tokens == 0,
                 })
-            active = [entry for entry in active if not entry["done"]]
             if not active:
                 continue
 
