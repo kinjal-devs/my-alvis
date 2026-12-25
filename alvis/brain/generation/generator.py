@@ -72,7 +72,7 @@ def stream_generate(model: nn.Module, input_ids: torch.Tensor,
                         past_key_values = output["past_key_values"]
                         cache_length = context_ids.shape[1]
                         logits_all = output["logits"]
-                        last = context_mask.long().sum(-1).sub(1).clamp_min(0)
+                        last = torch.arange(context_mask.shape[1], device=input_ids.device).expand_as(context_mask).masked_fill(~context_mask, -1).max(-1).values
                         next_logits = logits_all[torch.arange(input_ids.shape[0], device=input_ids.device), last]
                     else:
                         # The previous iteration selected this token; feed it once
@@ -93,7 +93,7 @@ def stream_generate(model: nn.Module, input_ids: torch.Tensor,
                     positions = context_mask.long().cumsum(-1).sub(1).clamp_min(0)
                     logits_all = model(context_ids, attention_mask=context_mask,
                                         position_ids=positions)["logits"]
-                    last = context_mask.long().sum(-1).sub(1).clamp_min(0)
+                    last = torch.arange(context_mask.shape[1], device=input_ids.device).expand_as(context_mask).masked_fill(~context_mask, -1).max(-1).values
                     logits = logits_all[torch.arange(input_ids.shape[0], device=input_ids.device), last]
 
                 context_for_penalty = generated[:, -model_config.max_seq_len:]
