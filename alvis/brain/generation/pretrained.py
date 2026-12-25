@@ -5,7 +5,7 @@ isolated from the in-development native ALVIS tokenizer/model stack.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import torch
@@ -92,15 +92,6 @@ class PretrainedLLM:
             kwargs["top_p"] = config.top_p
             if config.top_k is not None:
                 kwargs["top_k"] = config.top_k
-        if config.seed is not None:
-            # Use a local RNG state so a request does not permanently alter the
-            # caller's global random-number stream.
-            devices = [self.device.index] if self.device.type == "cuda" and self.device.index is not None else []
-            with torch.random.fork_rng(devices=devices):
-                torch.manual_seed(config.seed)
-                if self.device.type == "cuda":
-                    torch.cuda.manual_seed_all(config.seed)
-                return self._run_generate(kwargs)
         return kwargs
 
     def _run_generate(self, kwargs: dict[str, Any], inputs: dict[str, torch.Tensor]) -> torch.Tensor:
@@ -148,7 +139,7 @@ class PretrainedLLM:
             )
         if isinstance(encoded, torch.Tensor):
             encoded = {"input_ids": encoded}
-        if not isinstance(encoded, dict) or "input_ids" not in encoded:
+        if not isinstance(encoded, Mapping) or "input_ids" not in encoded:
             raise TypeError("chat template must return input_ids.")
         inputs = {
             key: value.to(self.device) if isinstance(value, torch.Tensor) else value
@@ -157,10 +148,6 @@ class PretrainedLLM:
         input_length = inputs["input_ids"].shape[-1]
         config = config or GenerationConfig()
         kwargs = self._generation_kwargs(config)
-        if isinstance(kwargs, torch.Tensor):
-            # _generation_kwargs only returns a tensor when a seeded call has
-            # already been run; chat always uses the input-aware path below.
-            raise RuntimeError("Invalid generation state.")
         if config.seed is not None:
             devices = [self.device.index] if self.device.type == "cuda" and self.device.index is not None else []
             with torch.random.fork_rng(devices=devices):
