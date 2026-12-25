@@ -24,10 +24,12 @@ production-scale execution systems.
   target verification, correction sampling, and bonus tokens. Current
   reference implementation supports one request at a time and uses
   full-context forwards rather than KV-cache reuse.
-- **Continuous batching:** bounded FIFO scheduler with queue admission,
-  active-slot accounting, completion, and cancellation. It is not yet a
-  continuous token-by-token engine that refills freed batch slots while
-  other requests are decoding.
+- **Continuous batching:** bounded FIFO admission scheduler plus
+  `generate_continuous_batch`, a token-level executor that batches active
+  requests, handles different prompt lengths and independent sampling/stop
+  settings, and refills freed slots on subsequent decode steps. The reference
+  executor recomputes contexts; per-request KV-cache slot packing remains a
+  backend optimization.
 - **Parallel inference:** optional PyTorch single-process multi-GPU
   DataParallel wrapper. This replicates the whole model on each device; it is
   not tensor parallelism. A layer-wise sequential multi-device inference
@@ -48,6 +50,7 @@ production-scale execution systems.
 - `memory_snapshot`, `clear_device_cache`
 - `GenerationProfiler`, `benchmark_generation`
 - `ContinuousBatchScheduler`, `GenerationRequest`
+- `ContinuousGenerationRequest`, `generate_continuous_batch`
 - `wrap_data_parallel`, `PipelineShardedModel`, `shard_model_across_devices`
 - `shard_state_dict`, `merge_shards`
 - `save_sharded_checkpoint`, `load_sharded_checkpoint`
@@ -63,8 +66,8 @@ production-scale execution systems.
 - CPU memory telemetry and robust out-of-memory recovery policies.
 - Speculative decoding with KV caches, batched requests, and measured
   acceptance/latency improvements.
-- Continuous token-level batch execution with per-request cache slots,
-  cancellation, and dynamic refill.
+- Per-request KV-cache slot packing and cancellation during an in-flight
+  model step; the current reference executor refills between decode steps.
 - Tensor parallelism, pipeline parallelism, distributed coordination, and
   communication profiling.
 - Multi-device model placement and execution from saved shards.
