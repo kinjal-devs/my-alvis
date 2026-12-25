@@ -8,7 +8,6 @@ on:
       - "alvis/brain/training/**"
       - "alvis/brain/pretraining/**"
       - "alvis/brain/finetuning/**"
-      - "alvis/brain/pretraining/**"
       - "alvis/brain/generation/**"
       - "alvis/brain/tokenizer/**"
       - ".github/workflows/neural-network-tests.yml"
@@ -16,6 +15,8 @@ on:
     paths:
       - "alvis/brain/neural_network/**"
       - "alvis/brain/training/**"
+      - "alvis/brain/pretraining/**"
+      - "alvis/brain/finetuning/**"
       - "alvis/brain/tokenizer/**"
       - ".github/workflows/neural-network-tests.yml"
   workflow_dispatch:
